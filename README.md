@@ -12,8 +12,6 @@ BlueMoon là ứng dụng quản lý chung cư với các khu vực dành cho qu
 
 Xem [LOCAL_SETUP.md](LOCAL_SETUP.md) để cấu hình MySQL, biến môi trường backend và frontend.
 
-Không commit file `.env` thật, mật khẩu database, thông tin SMTP hoặc JWT secret. Các file mẫu `.env.example` chỉ chứa cấu hình mẫu.
-
 ## Cấu trúc
 
 - `Backend/`: API, nghiệp vụ và tích hợp MySQL.
