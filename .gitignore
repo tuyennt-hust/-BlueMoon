@@ -1,0 +1,48 @@
+HELP.md
+target/
+data/
+!.mvn/wrapper/maven-wrapper.jar
+!**/src/main/**/target/
+!**/src/test/**/target/
+
+# Local environment files (commit only sanitized examples)
+FrontEnd/.env
+mysql/.env
+.env
+.env.*
+!.env.example
+!.env.*.example
+
+### STS ###
+.apt_generated
+.classpath
+.factorypath
+.project
+.settings
+.springBeans
+.sts4-cache
+
+### IntelliJ IDEA ###
+.idea
+*.iws
+*.iml
+*.ipr
+
+### NetBeans ###
+/nbproject/private/
+/nbbuild/
+/dist/
+/nbdist/
+/.nb-gradle/
+build/
+!**/src/main/**/build/
+!**/src/test/**/build/
+
+### VS Code ###
+.vscode/
+
+
+# ChatGPT / Codex project documentation: keep these local, do not push
+AGENTS.md
+PROJECT_CONTEXT.md
+TASK_LOG.md

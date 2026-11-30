@@ -1,0 +1,16 @@
+version: "3.7"
+services:
+
+  mysql:
+    image: mysql
+    tty: true 
+    container_name: mysql
+    hostname: mysql
+    environment:
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?Set MYSQL_ROOT_PASSWORD in mysql/.env}
+      MYSQL_DATABASE: bluemoon_db
+    volumes:
+      - ./data:/var/lib/mysql
+    ports:
+      - "3306:3306"
+    #command: ["tail -f /dev/null"]
