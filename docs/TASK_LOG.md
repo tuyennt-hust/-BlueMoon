@@ -1,0 +1,29 @@
+# Nhật ký công việc BlueMoon
+
+## Trạng thái hiện tại
+
+Giai đoạn hoàn thiện các luồng nghiệp vụ chính và xác minh khả năng chạy. Kiến trúc React, Spring Boot và MySQL được giữ theo [bối cảnh dự án](PROJECT_CONTEXT.md). Các nhóm auth, căn hộ/cư dân/tài khoản, hóa đơn và thông báo đã có mã. Có hai màn hình tạo hóa đơn tiện ích chưa nối đầy đủ, trang cư dân có khu vực thanh toán và backend đã có một số nhánh xử lý hóa đơn/QR. Trạng thái runtime xem [TEST_PLAN.md](TEST_PLAN.md).
+
+## Tồn đọng
+
+| Mục | Chủ trì | Phối hợp | Trạng thái |
+|---|---|---|---|
+| Chốt vai trò cư dân, quyền sở hữu dữ liệu, auth/OTP và cấu hình mail local | TV1 | TV2, TV5 | Cần quyết định và kiểm thử |
+| Chốt ERD, liên kết hai phía, hộ gia đình và lưu lịch sử cư trú | TV2 | TV1, TV3–5 | DRAFT |
+| Chốt loại phí, kỳ thu, chống trùng và API `/utility-bills`, `/fee-units`, `/bills/batch` | TV3 | TV2, TV4, TV5 | DRAFT. Hai màn hình tiện ích chưa gắn route |
+| Hoàn thiện và xác minh SePay đầu cuối, lịch sử và thống kê | TV4 | TV1–3, TV5 | Cần contract và triển khai |
+| Bổ sung kiểm thử auth, phân quyền, lập bill và thanh toán | TV5 | TV1–4 | Có kế hoạch, chưa chạy trong nhiệm vụ tài liệu |
+| Rà hướng dẫn local, dữ liệu demo giả và hướng dẫn sử dụng | TV5 | TV1–4 | Cần xác minh bằng môi trường chạy |
+| Duyệt bộ tài liệu và diff `.gitignore`, sau đó mở PR | TV5 | TV1–4 | Git nhìn thấy 10 Markdown tại lần kiểm tra cuối. Chờ duyệt nội dung sẽ đưa lên PR |
+
+## Lịch sử
+
+| Ngày | Công việc | Kết quả và giới hạn |
+|---|---|---|
+| 2026-11-30 | Cập nhật `AGENTS.md`, bối cảnh và nhật ký local | Đối chiếu tài liệu với cấu trúc/mã nguồn, ghi hiện trạng, giới hạn và việc còn lại. Chưa chạy ứng dụng hoặc test |
+| 2026-12-02 | NHIỆM VỤ 01 | Phân tích tĩnh, đối chiếu route/API và phụ thuộc, kiểm kê 465 file chi tiết và 6.209 tài nguyên Mazer theo cây. Đề xuất quyền phụ trách theo 5 phạm vi đã cho |
+| 2026-12-02 | Bộ tài liệu làm việc nhóm | Dùng báo cáo trên để lập 10 Markdown. Kiểm tra Git status và quy tắc ignore. API và ERD ở trạng thái DRAFT. Giữ bản bối cảnh và nhật ký local ở thư mục gốc. Chưa chạy build hoặc test runtime |
+
+## Cách cập nhật
+
+Mỗi mục mới ghi ngày, mã công việc, chủ trì, thay đổi chính, trạng thái, quyết định/điểm chờ, lệnh kiểm tra đã chạy và PR nếu có. Các thay đổi lớn về kiến trúc, dependency hoặc xóa chức năng cần có kế hoạch được đồng ý trước. Khi bối cảnh thay đổi, cập nhật [PROJECT_CONTEXT.md](PROJECT_CONTEXT.md).

@@ -43,6 +43,13 @@ build/
 
 
 # ChatGPT / Codex project documentation: keep these local, do not push
-AGENTS.md
-PROJECT_CONTEXT.md
-TASK_LOG.md
+/PROJECT_CONTEXT.md
+/TASK_LOG.md
+
+#pdf
+De tai bai tap lon.pdf
+Tai lieu bai tap.pdf
+
+#docx
+De tai bai tap lon.docx
+Tai lieu bai tap.docx
