@@ -23,6 +23,7 @@ Giai đoạn hoàn thiện các luồng nghiệp vụ chính và xác minh khả
 | 2026-11-30 | Cập nhật `AGENTS.md`, bối cảnh và nhật ký local | Đối chiếu tài liệu với cấu trúc/mã nguồn, ghi hiện trạng, giới hạn và việc còn lại. Chưa chạy ứng dụng hoặc test |
 | 2026-12-02 | NHIỆM VỤ 01 | Phân tích tĩnh, đối chiếu route/API và phụ thuộc, kiểm kê 465 file chi tiết và 6.209 tài nguyên Mazer theo cây. Đề xuất quyền phụ trách theo 5 phạm vi đã cho |
 | 2026-12-02 | Bộ tài liệu làm việc nhóm | Dùng báo cáo trên để lập 10 Markdown. Kiểm tra Git status và quy tắc ignore. API và ERD ở trạng thái DRAFT. Giữ bản bối cảnh và nhật ký local ở thư mục gốc. Chưa chạy build hoặc test runtime |
+| 2026-12-04 | INT-02A.1, chuẩn hóa baseline trên `feature/tv5-integration` | TV5 bỏ `npm-force-resolutions` và đồng bộ lockfile. `npm.cmd ci`, `npm.cmd ls react-error-overlay` và build Frontend thành công. Chrome headless kiểm tra trang gốc, đăng ký và đăng nhập qua dev server, không ghi nhận `process is not defined` trong lượt kiểm tra. Build Backend với Temurin 17 và Maven 3.9.9 thành công. `contextLoads` qua trên schema MySQL thử riêng (1 test). Compose đã kiểm tra với MySQL 8.4.13.1 và cổng loopback. Còn cảnh báo ESLint, kết quả npm audit và lỗi Wrapper khi đường dẫn cache có dấu cách. Chờ duyệt trước khi commit |
 
 ## Cách cập nhật
 
