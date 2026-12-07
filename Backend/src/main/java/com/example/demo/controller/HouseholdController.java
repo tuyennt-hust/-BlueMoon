@@ -52,7 +52,8 @@ public class HouseholdController {
     public ResponseEntity<HouseholdResponse> createHousehold(
             @Valid @RequestBody CreateHouseholdRequest request) {
         Household household = householdService.createHouseholdWithHead(
-                request.apartmentId(), request.headResidentId(), request.startDate(), request.residenceType());
+                request.apartmentId(), request.headResidentId(), request.startDate(), request.residenceType(),
+                request.previousMembershipId());
         return ResponseEntity.status(HttpStatus.CREATED).body(toHouseholdResponse(household));
     }
 
@@ -75,7 +76,8 @@ public class HouseholdController {
             @PathVariable Long householdId,
             @Valid @RequestBody AddHouseholdMemberRequest request) {
         HouseholdMember member = householdService.addMember(
-                householdId, request.residentId(), request.startDate(), request.endDate(), request.residenceType());
+                householdId, request.residentId(), request.startDate(), request.endDate(), request.residenceType(),
+                request.previousMembershipId());
         return ResponseEntity.status(HttpStatus.CREATED).body(toMemberResponse(member));
     }
 

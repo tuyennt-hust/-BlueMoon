@@ -12,6 +12,7 @@ import com.example.demo.repository.HouseholdRepository;
 import com.example.demo.repository.ResidentRepository;
 import jakarta.persistence.EntityNotFoundException;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDate;
@@ -37,9 +38,9 @@ public class HouseholdHeadChangeRequestService {
         this.householdService = householdService;
     }
 
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public HouseholdHeadChangeRequest submitRequest(Long householdId, Long requestingResidentId) {
-        Household household = householdRepository.findById(householdId)
+        Household household = householdRepository.findByIdForUpdate(householdId)
                 .orElseThrow(() -> new EntityNotFoundException("Không tìm thấy hộ gia đình"));
         Resident resident = residentRepository.findById(requestingResidentId)
                 .orElseThrow(() -> new EntityNotFoundException("Không tìm thấy cư dân"));
@@ -70,24 +71,29 @@ public class HouseholdHeadChangeRequestService {
         return requestRepository.findByStatusWithDetails(status);
     }
 
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public HouseholdHeadChangeRequest approveRequest(Long requestId, String reviewerUsername) {
-        HouseholdHeadChangeRequest request = getPendingRequest(requestId);
+        HouseholdHeadChangeRequest request = getPendingRequestAfterHouseholdLock(requestId);
         householdService.changeHeadAfterApproval(
-                request.getHousehold().getId(), request.getRequestedBy().getId());
+                request.getHousehold().getId(), request.getRequestedBy().getId(), request);
         reviewRequest(request, reviewerUsername, HeadChangeRequestStatus.APPROVED);
         return requestRepository.save(request);
     }
 
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public HouseholdHeadChangeRequest rejectRequest(Long requestId, String reviewerUsername) {
-        HouseholdHeadChangeRequest request = getPendingRequest(requestId);
+        HouseholdHeadChangeRequest request = getPendingRequestAfterHouseholdLock(requestId);
         reviewRequest(request, reviewerUsername, HeadChangeRequestStatus.REJECTED);
         return requestRepository.save(request);
     }
 
-    private HouseholdHeadChangeRequest getPendingRequest(Long requestId) {
-        HouseholdHeadChangeRequest request = requestRepository.findWithDetailsById(requestId)
+    private HouseholdHeadChangeRequest getPendingRequestAfterHouseholdLock(Long requestId) {
+        Long householdId = requestRepository.findHouseholdIdByRequestId(requestId)
+                .orElseThrow(() -> new EntityNotFoundException("Không tìm thấy yêu cầu đổi chủ hộ"));
+        householdRepository.findByIdForUpdate(householdId)
+                .orElseThrow(() -> new EntityNotFoundException("Không tìm thấy hộ gia đình"));
+
+        HouseholdHeadChangeRequest request = requestRepository.findWithDetailsByIdForUpdate(requestId)
                 .orElseThrow(() -> new EntityNotFoundException("Không tìm thấy yêu cầu đổi chủ hộ"));
         if (request.getStatus() != HeadChangeRequestStatus.PENDING) {
             throw new IllegalStateException("Yêu cầu này đã được xử lý");

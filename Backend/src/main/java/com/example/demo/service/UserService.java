@@ -7,12 +7,14 @@ import com.example.demo.entity.Resident;
 import com.example.demo.entity.User;
 import com.example.demo.repository.ResidentRepository;
 import com.example.demo.repository.UserRepository;
-import jakarta.transaction.Transactional;
+import com.example.demo.repository.HouseholdMemberRepository;
 import jakarta.validation.Valid;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
+import org.springframework.transaction.annotation.Transactional;
 
 
 import java.util.*;
@@ -25,6 +27,9 @@ public class UserService {
 
     @Autowired
     private ResidentRepository residentRepository;
+
+    @Autowired
+    private HouseholdMemberRepository householdMemberRepository;
 
     @Autowired
     private ApartmentService apartmentService;
@@ -120,6 +125,7 @@ public class UserService {
     }
 
 
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public boolean deleteUser(Long id) {
         Optional<User> userOptional = userRepository.findById(id);
         if (userOptional.isPresent()) {
@@ -128,8 +134,15 @@ public class UserService {
             if (resident == null) {
                 return false;
             }
-            apartmentService.deleteResident(resident);
+
+            boolean hasResidenceHistory = householdMemberRepository.existsByResidentId(resident.getId());
+            if (!hasResidenceHistory) {
+                apartmentService.deleteResident(resident);
+            }
             userRepository.delete(user);
+            if (!hasResidenceHistory) {
+                residentRepository.delete(resident);
+            }
             return true;
         }
         return false;

@@ -242,8 +242,23 @@ TV2 xác nhận các lựa chọn triển khai sau, sau khi TV1 và TV5 duyệt 
 | API-02 | Khi admin duyệt hoặc từ chối, lưu tên tài khoản admin và ngày xử lý; không tạo quan hệ tới bảng User. | TV1 (danh tính tài khoản); TV5 (schema/contract). | TV2 đã chọn; TV1 rà nguồn Principal, TV5 ghi vào contract. |
 | API-03 | Kết thúc cư trú dùng `PUT /api/admin/household-members/{memberId}/end`, phù hợp CORS hiện tại; không đổi CORS. | TV1 (security/CORS); TV5 (contract và consumer). | TV2 đã chọn; cần TV5 ghi vào contract. |
 | API-04 | Admin cập nhật `residenceType` và `presenceStatus` qua `PUT /api/admin/household-members/{memberId}/status`; chỉ cho lần cư trú hiện hành. | TV1 (quyền admin); TV5 (contract và kiểm thử). | TV2 đã đồng ý và đã thêm endpoint; cần TV1/TV5 rà route, payload, quyền và TV5 ghi vào contract. |
-| M-01 | Lưu vai trò chủ hộ hiện tại trên thành viên; không lưu lịch sử riêng các lần đổi vai trò. Yêu cầu đổi chủ hộ và snapshot đại diện hóa đơn vẫn được lưu. | TV1 (quyền xem hóa đơn); TV3/TV4 (hóa đơn/thanh toán lịch sử); TV5 (ERD/API). | TV2 đã đồng ý phương án đơn giản cho project môn học. |
+| M-01 | Lưu vai trò chủ hộ hiện tại trên thành viên; giữ bản ghi lịch sử đại diện riêng theo thời điểm hiệu lực. | TV1 (quyền xem hóa đơn); TV3/TV4 (hóa đơn/thanh toán lịch sử); TV5 (ERD/API). | Cập nhật theo review PR #3; cần nhóm xác nhận ERD/API trước migration. |
 
 TV1 và TV5 đã duyệt route/payload/quyền của bộ endpoint hộ gia đình ban đầu. Endpoint cập nhật trạng thái cư trú được TV2 bổ sung sau đó theo lựa chọn ngày 2026-12-06 và đang chờ TV1/TV5 rà soát. Bộ API gồm: admin tạo hộ, xem lịch sử hộ/cư trú, thêm thành viên, cập nhật trạng thái cư trú, kết thúc cư trú, hủy lịch cư trú tương lai, quản lý yêu cầu đổi đại diện; cư dân đã đăng nhập gửi yêu cầu đổi đại diện của hộ mình.
 
 Lựa chọn của TV2 không thay thế trách nhiệm của TV5 cập nhật `docs/API_CONTRACT.md` và phối hợp kiểm thử tích hợp. `docs/API_CONTRACT.md` vẫn theo trạng thái do TV5 quản lý.
+
+## 10. Sửa lỗi review PR #3 (2026-12-07)
+
+TV2 đang triển khai các sửa đổi kỹ thuật sau theo phản hồi review. Đây là trạng thái thực hiện, không phải quyết định mới về hóa đơn hay API contract:
+
+| Mã | Nội dung | Ảnh hưởng tới | Trạng thái |
+|---|---|---|---|
+| REV-01 | Lưu lịch sử đại diện riêng bằng thời điểm hiệu lực; ngày cư trú vẫn là `LocalDate`. Mục M-01 cũ được thay thế. | TV1, TV3, TV4, TV5 | Đã cập nhật code/ERD trong branch; cần review nhóm và kế hoạch chuyển dữ liệu cũ. |
+| REV-02 | Không duyệt đại diện mới có ngày rời trước các thành viên còn ở; một hộ đang có cư dân phải giữ đại diện hợp lệ. | TV1, TV5 | Đã cập nhật code và unit test; cần kiểm thử MySQL. |
+| REV-03 | Khóa căn hộ trước khi kiểm tra/tạo giai đoạn hộ; thao tác kết thúc cư trú cũng cùng khóa. | TV5 | Đã cập nhật code và unit test thứ tự khóa; cần kiểm thử đồng thời trên MySQL. |
+| REV-04 | Tuần tự hóa gửi và xử lý yêu cầu đổi đại diện theo khóa hộ, khóa yêu cầu; duyệt/từ chối không thể cùng xử lý một yêu cầu. | TV1, TV5 | Đã cập nhật code/unit test; 8 unit test TV2 qua; cần kiểm thử MySQL. |
+| REV-05 | Liên kết tường minh lần cư trú trước bằng `previousMembershipId`; hủy lịch chỉ khôi phục đúng lần được nối và mở lại nhiệm kỳ đại diện cũ nếu đó là người đại diện duy nhất. | TV5 | Đã cập nhật code, DTO/controller/ERD và unit test; API contract cần TV5 rà soát. |
+| REV-06 | Xóa tài khoản trong transaction; giữ Resident nếu lịch sử hộ đang tham chiếu. Vinh đã duyệt thay đổi SHARED này. | TV1 (Vinh), TV2 | Đã cập nhật; cần Vinh review chính sách tài khoản và quyền truy cập lịch sử. |
+
+Chưa triển khai phần hóa đơn/thanh toán BD-03/BD-04; tiếp tục phối hợp TV3 (Thành) và TV4 (Phúc). Cũng chưa chốt cách migration dữ liệu hộ/đại diện đã có.

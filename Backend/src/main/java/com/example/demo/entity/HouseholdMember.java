@@ -13,7 +13,9 @@ import lombok.ToString;
 import java.time.LocalDate;
 
 @Entity
-@Table(name = "household_members")
+@Table(name = "household_members",
+        uniqueConstraints = @UniqueConstraint(name = "uk_household_member_previous",
+                columnNames = "previous_membership_id"))
 @Getter
 @Setter
 @NoArgsConstructor
@@ -33,6 +35,11 @@ public class HouseholdMember {
     @JoinColumn(name = "resident_id", nullable = false)
     @ToString.Exclude
     private Resident resident;
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "previous_membership_id")
+    @ToString.Exclude
+    private HouseholdMember previousMembership;
 
     @Column(name = "start_date", nullable = false)
     private LocalDate startDate;

@@ -8,6 +8,7 @@ import java.time.LocalDate;
 public record CreateHouseholdRequest(
         @NotNull Long apartmentId,
         @NotNull Long headResidentId,
+        Long previousMembershipId,
         @NotNull LocalDate startDate,
         @NotNull ResidenceType residenceType) {
 }

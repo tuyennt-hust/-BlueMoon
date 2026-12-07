@@ -1,0 +1,246 @@
+package com.example.demo.service;
+
+import com.example.demo.entity.Apartment;
+import com.example.demo.entity.Household;
+import com.example.demo.entity.HouseholdHeadChangeRequest;
+import com.example.demo.entity.HouseholdMember;
+import com.example.demo.entity.HouseholdRepresentativeHistory;
+import com.example.demo.entity.Resident;
+import com.example.demo.enums.HouseholdRole;
+import com.example.demo.enums.PresenceStatus;
+import com.example.demo.enums.ResidenceType;
+import com.example.demo.repository.ApartmentRepository;
+import com.example.demo.repository.HouseholdMemberRepository;
+import com.example.demo.repository.HouseholdRepository;
+import com.example.demo.repository.HouseholdRepresentativeHistoryRepository;
+import com.example.demo.repository.ResidentRepository;
+import jakarta.persistence.EntityManager;
+import jakarta.persistence.LockModeType;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.InOrder;
+import org.mockito.InjectMocks;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.test.util.ReflectionTestUtils;
+
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.util.List;
+import java.util.Optional;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.Mockito.inOrder;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+
+@ExtendWith(MockitoExtension.class)
+class HouseholdServiceTest {
+    @Mock private ApartmentRepository apartmentRepository;
+    @Mock private ResidentRepository residentRepository;
+    @Mock private HouseholdRepository householdRepository;
+    @Mock private HouseholdMemberRepository householdMemberRepository;
+    @Mock private HouseholdRepresentativeHistoryRepository representativeHistoryRepository;
+    @Mock private EntityManager entityManager;
+
+    @InjectMocks private HouseholdService householdService;
+
+    @BeforeEach
+    void injectEntityManager() {
+        ReflectionTestUtils.setField(householdService, "entityManager", entityManager);
+    }
+
+    @Test
+    void createHouseholdLocksApartmentBeforeCheckingOverlapAndCreatesInitialRepresentativeHistory() {
+        LocalDate startDate = LocalDate.of(2026, 1, 10);
+        Apartment apartment = apartment(7L);
+        Resident headResident = resident(12L);
+        Household savedHousehold = household(30L, apartment, startDate);
+
+        when(apartmentRepository.findById(7L)).thenReturn(Optional.of(apartment));
+        when(residentRepository.findById(12L)).thenReturn(Optional.of(headResident));
+        when(householdRepository.countOverlappingHouseholds(7L, startDate, null)).thenReturn(0L);
+        when(householdMemberRepository.countOverlappingMemberships(12L, startDate, null)).thenReturn(0L);
+        when(householdRepository.save(any(Household.class))).thenReturn(savedHousehold);
+        when(householdMemberRepository.save(any(HouseholdMember.class)))
+                .thenAnswer(invocation -> invocation.getArgument(0));
+        when(representativeHistoryRepository.save(any(HouseholdRepresentativeHistory.class)))
+                .thenAnswer(invocation -> invocation.getArgument(0));
+
+        householdService.createHouseholdWithHead(7L, 12L, startDate, ResidenceType.THUONGTRU, null);
+
+        InOrder order = inOrder(entityManager, householdRepository);
+        order.verify(entityManager).lock(apartment, LockModeType.PESSIMISTIC_WRITE);
+        order.verify(householdRepository).countOverlappingHouseholds(7L, startDate, null);
+
+        var history = org.mockito.ArgumentCaptor.forClass(HouseholdRepresentativeHistory.class);
+        verify(representativeHistoryRepository).save(history.capture());
+        assertEquals(headResident, history.getValue().getResident());
+        assertEquals(startDate.atStartOfDay(), history.getValue().getEffectiveFrom());
+    }
+
+    @Test
+    void approvingHeadChangeClosesOldHistoryAndStartsNewHistoryAtSameTimestamp() {
+        LocalDate today = LocalDate.now();
+        Household household = household(30L, apartment(7L), today.minusDays(20));
+        Resident oldResident = resident(12L);
+        Resident nextResident = resident(13L);
+        HouseholdMember oldHead = member(40L, household, oldResident, HouseholdRole.HEAD,
+                today.minusDays(20), null);
+        HouseholdMember nextHead = member(41L, household, nextResident, HouseholdRole.MEMBER,
+                today.minusDays(10), null);
+        HouseholdRepresentativeHistory oldHistory = new HouseholdRepresentativeHistory();
+        oldHistory.setId(50L);
+        oldHistory.setHousehold(household);
+        oldHistory.setResident(oldResident);
+        oldHistory.setEffectiveFrom(today.minusDays(20).atStartOfDay());
+        HouseholdHeadChangeRequest request = new HouseholdHeadChangeRequest();
+        request.setId(60L);
+
+        when(householdRepository.findByIdForUpdate(30L)).thenReturn(Optional.of(household));
+        when(representativeHistoryRepository.findCurrentForUpdate(anyLong(), any(LocalDateTime.class)))
+                .thenReturn(Optional.of(oldHistory));
+        when(householdMemberRepository.findMembershipOnDate(30L, 13L, today))
+                .thenReturn(Optional.of(nextHead));
+        when(householdMemberRepository.findByHouseholdIdOrderByStartDateAsc(30L))
+                .thenReturn(List.of(oldHead, nextHead));
+        when(householdMemberRepository.findMembershipOnDate(30L, 12L, today))
+                .thenReturn(Optional.of(oldHead));
+        when(householdMemberRepository.save(any(HouseholdMember.class)))
+                .thenAnswer(invocation -> invocation.getArgument(0));
+        when(representativeHistoryRepository.save(any(HouseholdRepresentativeHistory.class)))
+                .thenAnswer(invocation -> invocation.getArgument(0));
+
+        householdService.changeHeadAfterApproval(30L, 13L, request);
+
+        assertEquals(HouseholdRole.MEMBER, oldHead.getHouseholdRole());
+        assertEquals(HouseholdRole.HEAD, nextHead.getHouseholdRole());
+        assertNotNull(oldHistory.getEffectiveTo());
+        var histories = org.mockito.ArgumentCaptor.forClass(HouseholdRepresentativeHistory.class);
+        verify(representativeHistoryRepository, org.mockito.Mockito.times(2)).save(histories.capture());
+        assertEquals(oldHistory.getEffectiveTo(), histories.getAllValues().get(1).getEffectiveFrom());
+        assertEquals(request, histories.getAllValues().get(1).getHeadChangeRequest());
+    }
+
+    @Test
+    void cannotAppointRepresentativeWhoseStayEndsBeforeAnotherMemberLeaves() {
+        LocalDate today = LocalDate.now();
+        Household household = household(30L, apartment(7L), today.minusDays(20));
+        Resident oldResident = resident(12L);
+        Resident nextResident = resident(13L);
+        HouseholdMember oldHead = member(40L, household, oldResident, HouseholdRole.HEAD,
+                today.minusDays(20), null);
+        HouseholdMember shortStay = member(41L, household, nextResident, HouseholdRole.MEMBER,
+                today.minusDays(10), today.plusDays(2));
+        HouseholdMember remainingMember = member(42L, household, resident(14L), HouseholdRole.MEMBER,
+                today.minusDays(8), today.plusDays(8));
+        HouseholdRepresentativeHistory oldHistory = new HouseholdRepresentativeHistory();
+        oldHistory.setHousehold(household);
+        oldHistory.setResident(oldResident);
+        oldHistory.setEffectiveFrom(today.minusDays(20).atStartOfDay());
+
+        when(householdRepository.findByIdForUpdate(30L)).thenReturn(Optional.of(household));
+        when(representativeHistoryRepository.findCurrentForUpdate(anyLong(), any(LocalDateTime.class)))
+                .thenReturn(Optional.of(oldHistory));
+        when(householdMemberRepository.findMembershipOnDate(30L, 13L, today))
+                .thenReturn(Optional.of(shortStay));
+        when(householdMemberRepository.findByHouseholdIdOrderByStartDateAsc(30L))
+                .thenReturn(List.of(oldHead, shortStay, remainingMember));
+
+        assertThrows(IllegalArgumentException.class,
+                () -> householdService.changeHeadAfterApproval(30L, 13L, new HouseholdHeadChangeRequest()));
+        verify(representativeHistoryRepository, never()).save(any(HouseholdRepresentativeHistory.class));
+        assertEquals(HouseholdRole.HEAD, oldHead.getHouseholdRole());
+    }
+
+    @Test
+    void cancellingFutureResidenceRestoresOnlyExplicitlyLinkedPreviousStay() {
+        LocalDate startDate = LocalDate.now().plusDays(10);
+        LocalDate previousEndDate = startDate.minusDays(1);
+        Apartment apartment = apartment(7L);
+        Household futureHousehold = household(30L, apartment, startDate);
+        Household previousHousehold = household(20L, apartment, startDate.minusDays(30));
+        previousHousehold.setEndDate(previousEndDate);
+        Resident resident = resident(12L);
+        HouseholdMember previousStay = member(40L, previousHousehold, resident, HouseholdRole.HEAD,
+                startDate.minusDays(30), previousEndDate);
+        HouseholdMember futureStay = member(41L, futureHousehold, resident, HouseholdRole.HEAD,
+                startDate, null);
+        futureStay.setPreviousMembership(previousStay);
+        HouseholdRepresentativeHistory oldRepresentative = new HouseholdRepresentativeHistory();
+        oldRepresentative.setHousehold(previousHousehold);
+        oldRepresentative.setResident(resident);
+        oldRepresentative.setEffectiveFrom(previousStay.getStartDate().atStartOfDay());
+        oldRepresentative.setEffectiveTo(startDate.atStartOfDay());
+
+        when(householdMemberRepository.findByIdWithDetails(41L)).thenReturn(Optional.of(futureStay));
+        when(householdMemberRepository.findByIdWithDetails(40L)).thenReturn(Optional.of(previousStay));
+        when(apartmentRepository.findById(7L)).thenReturn(Optional.of(apartment));
+        when(householdRepository.findByIdForUpdate(30L)).thenReturn(Optional.of(futureHousehold));
+        when(householdRepository.findByIdForUpdate(20L)).thenReturn(Optional.of(previousHousehold));
+        when(residentRepository.findById(12L)).thenReturn(Optional.of(resident));
+        when(householdMemberRepository.findByIdWithDetailsForUpdate(41L)).thenReturn(Optional.of(futureStay));
+        when(householdMemberRepository.existsByPreviousMembershipId(41L)).thenReturn(false);
+        when(householdMemberRepository.findByHouseholdIdOrderByStartDateAsc(30L))
+                .thenReturn(List.of(futureStay), List.of());
+        when(householdMemberRepository.findByIdWithDetailsForUpdate(40L)).thenReturn(Optional.of(previousStay));
+        when(householdMemberRepository.save(previousStay)).thenReturn(previousStay);
+        when(representativeHistoryRepository.findClosedByHouseholdResidentAndEffectiveToForUpdate(
+                20L, 12L, startDate.atStartOfDay())).thenReturn(Optional.of(oldRepresentative));
+
+        householdService.cancelFutureMembership(41L);
+
+        assertNull(previousStay.getEndDate());
+        assertNull(previousHousehold.getEndDate());
+        assertNull(oldRepresentative.getEffectiveTo());
+        verify(householdMemberRepository, never()).findByResidentIdOrderByStartDateDesc(12L);
+        verify(representativeHistoryRepository).deleteByHouseholdId(30L);
+        verify(householdRepository).delete(futureHousehold);
+    }
+
+    private static Apartment apartment(Long id) {
+        Apartment apartment = new Apartment();
+        apartment.setId(id);
+        return apartment;
+    }
+
+    private static Resident resident(Long id) {
+        Resident resident = new Resident();
+        resident.setId(id);
+        resident.setFullName("Test Resident " + id);
+        return resident;
+    }
+
+    private static Household household(Long id, Apartment apartment, LocalDate startDate) {
+        Household household = new Household();
+        household.setId(id);
+        household.setApartment(apartment);
+        household.setStartDate(startDate);
+        return household;
+    }
+
+    private static HouseholdMember member(Long id,
+                                          Household household,
+                                          Resident resident,
+                                          HouseholdRole role,
+                                          LocalDate startDate,
+                                          LocalDate endDate) {
+        HouseholdMember member = new HouseholdMember();
+        member.setId(id);
+        member.setHousehold(household);
+        member.setResident(resident);
+        member.setHouseholdRole(role);
+        member.setStartDate(startDate);
+        member.setEndDate(endDate);
+        member.setResidenceType(ResidenceType.THUONGTRU);
+        member.setPresenceStatus(PresenceStatus.PRESENT);
+        return member;
+    }
+}

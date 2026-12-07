@@ -2,6 +2,8 @@ package com.example.demo.repository;
 
 import com.example.demo.entity.HouseholdMember;
 import com.example.demo.enums.HouseholdRole;
+import jakarta.persistence.LockModeType;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
@@ -23,6 +25,21 @@ public interface HouseholdMemberRepository extends JpaRepository<HouseholdMember
 
     @Query("SELECT m FROM HouseholdMember m JOIN FETCH m.resident WHERE m.id = :memberId")
     Optional<HouseholdMember> findByIdWithResident(@Param("memberId") Long memberId);
+
+    @Query("SELECT m FROM HouseholdMember m JOIN FETCH m.resident JOIN FETCH m.household h " +
+           "JOIN FETCH h.apartment WHERE m.id = :memberId")
+    Optional<HouseholdMember> findByIdWithDetails(@Param("memberId") Long memberId);
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT m FROM HouseholdMember m JOIN FETCH m.resident JOIN FETCH m.household " +
+           "WHERE m.id = :memberId")
+    Optional<HouseholdMember> findByIdWithDetailsForUpdate(@Param("memberId") Long memberId);
+
+    Optional<HouseholdMember> findByIdAndResidentId(Long memberId, Long residentId);
+
+    boolean existsByPreviousMembershipId(Long previousMembershipId);
+
+    boolean existsByResidentId(Long residentId);
 
     @Query("SELECT m FROM HouseholdMember m " +
            "WHERE m.resident.id = :residentId " +

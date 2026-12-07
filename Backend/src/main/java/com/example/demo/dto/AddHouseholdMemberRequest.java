@@ -7,6 +7,7 @@ import java.time.LocalDate;
 
 public record AddHouseholdMemberRequest(
         @NotNull Long residentId,
+        Long previousMembershipId,
         @NotNull LocalDate startDate,
         LocalDate endDate,
         @NotNull ResidenceType residenceType) {

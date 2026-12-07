@@ -72,14 +72,14 @@ Kiểm tra bảng đầy đủ trong [`docs/FILE_OWNERSHIP.md`](docs/FILE_OWNERS
 | 3 | Lập kế hoạch thay đổi theo file và phụ thuộc | Xác định file OWNER/SHARED, consumer và thứ tự triển khai | Đã rà quyền và luồng liên quan; chưa động vào file SHARED |
 | 4 | Phối hợp API và lưu hóa đơn theo hộ/thời kỳ | Giữ hành vi hóa đơn, thanh toán và quyền truy cập tương thích | TV2–TV3–TV4, phối hợp TV1/TV5; chưa sửa module người khác |
 | 5 | Chọn cách chuyển dữ liệu hiện có | Bảo toàn liên kết căn hộ/cư dân/hóa đơn trước khi thay cấu trúc | Lập cùng TV5 và owner database; chưa chạy migration |
-| 6 | Triển khai từng thay đổi nhỏ trong module TV2 | Entity hộ, thành viên hộ, yêu cầu đổi đại diện, repository/service/controller, DTO và API trạng thái cư trú | Đang làm trên nhánh riêng; chưa build/test; API contract chính thức do TV5 cập nhật |
-| 7 | Kiểm tra luồng căn hộ/cư dân bằng dữ liệu giả | Ghi kết quả thêm/sửa/lọc căn hộ, liên kết hộ và lịch sử chuyển căn | Chưa thực hiện; cần JDK 17/Maven và DB local sẵn sàng, chạy khi TV2 yêu cầu kiểm chứng |
+| 6 | Sửa lỗi review PR #3 | Lịch sử đại diện, khóa chống hộ chồng lấn/yêu cầu trùng, nối lịch chuyển căn rõ ràng, xóa tài khoản an toàn với hồ sơ lịch sử | Đã cập nhật trên `feat/tv2/resident-history`; 8 unit test mới qua; cần kiểm thử MySQL |
+| 7 | Kiểm tra luồng căn hộ/cư dân bằng dữ liệu giả | Ghi kết quả thêm/sửa/lọc căn hộ, liên kết hộ và lịch sử chuyển căn | `clean test` biên dịch thành công; 8 unit test qua; test toàn bộ dừng tại `DemoApplicationTests` do MySQL local từ chối kết nối |
 
 ## 6. Các vấn đề cần thống nhất trước khi triển khai
 
 Mô hình nghiệp vụ đã được duyệt; các điểm dưới đây là bước phối hợp kỹ thuật trước khi triển khai, không phải yêu cầu duyệt lại mô hình:
 
-1. TV1 xác nhận cách đảm bảo liên kết `User–Resident` và cách luồng khóa/xóa tài khoản chuyển sang kết thúc lịch sử cư trú thay vì xóa liên kết lịch sử.
+1. TV1 rà thay đổi đã duyệt cho thao tác xóa tài khoản: transaction dùng chung, xóa User nhưng giữ Resident khi HouseholdMember tham chiếu; thống nhất chính sách khóa tài khoản và quyền xem hóa đơn lịch sử.
 2. TV3/TV4/TV5 xác định cách hóa đơn và nhắc hạn dựa trên hộ/đại diện theo thời kỳ; hiện nhắc hạn dùng danh sách cư dân hiện tại của căn hộ.
 3. TV5 cùng TV2 rà khóa ngoại, index, validation và phương án chuyển dữ liệu hiện tại.
 4. TV3 xác nhận nhánh phí `RENT` và ảnh hưởng phí khi tạm vắng trước khi thay đổi logic phát sinh phí.
@@ -94,7 +94,7 @@ Mô hình nghiệp vụ đã được duyệt; các điểm dưới đây là b�
 - `AdminListUserController` có thao tác khóa/xóa tài khoản gỡ cư dân khỏi căn hộ; luồng xóa còn gọi xóa hồ sơ cư dân. Điều này cần đổi sang kết thúc cư trú có lịch sử, sau khi TV1 và TV2 thống nhất vòng đời tài khoản.
 - `BillService.sendPaymentReminders` tra cư dân đang liên kết với căn hộ hiện tại và gửi nhắc hạn cho họ. Theo quyết định về hóa đơn lịch sử, đây có thể gửi thông tin hóa đơn cũ cho cư dân đến sau; cần TV1, TV3 và TV4 rà quyền/người nhận.
 
-Các điểm trên là khoảng cách giữa luồng legacy và mô hình mới, không phải bằng chứng runtime. Chưa sửa vì các file điều phối liên quan là `SHARED` của TV1, TV2, TV3 hoặc TV4.
+Các điểm trên là khoảng cách giữa luồng legacy và mô hình mới, không phải bằng chứng runtime. Luồng xóa tài khoản đã được Vinh duyệt để sửa; các điểm hóa đơn/phí tiếp tục chờ owner tương ứng.
 
 ## 7. Kiểm tra môi trường hiện tại
 

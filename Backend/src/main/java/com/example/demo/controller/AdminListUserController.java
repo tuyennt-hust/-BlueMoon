@@ -103,8 +103,7 @@ public class AdminListUserController {
     public ResponseEntity<String> deleteUser(@PathVariable Long id) {
         User user = userService.findById(id);
         if (user == null || user.getResidentId() == null) return ResponseEntity.status(404).body("User not found");
-        Resident resident = residentService.findById(user.getResidentId());
-        boolean deleted = userService.deleteUser(id) && residentService.deleteResident(user.getResidentId());
+        boolean deleted = userService.deleteUser(id);
         return deleted ? ResponseEntity.ok("success") : ResponseEntity.status(500).body("error");
     }
 
@@ -198,8 +197,7 @@ public class AdminListUserController {
                 failed.add(id);
                 continue;
             }
-            Resident resident = residentService.findById(user.getResidentId());
-            if (resident == null || !userService.deleteUser(id) || !residentService.deleteResident(user.getResidentId())) {
+            if (!userService.deleteUser(id)) {
                 failed.add(id);
             } else {
                 count++;

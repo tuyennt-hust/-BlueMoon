@@ -8,9 +8,12 @@ import com.example.demo.enums.ResidentStatus;
 import com.example.demo.repository.ApartmentRepository;
 import com.example.demo.repository.ResidentRepository;
 import com.example.demo.repository.UserRepository;
+import com.example.demo.repository.HouseholdMemberRepository;
 import jakarta.persistence.EntityNotFoundException;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.util.ArrayList;
 import java.util.HashSet;
@@ -29,6 +32,9 @@ public class ResidentService {
     
     @Autowired
     private ApartmentRepository apartmentRepository;
+
+    @Autowired
+    private HouseholdMemberRepository householdMemberRepository;
 
     public List<Resident> findAll() {
         return residentRepository.findAll();
@@ -51,9 +57,13 @@ public class ResidentService {
         return residentRepository.findByIdIn(residentIds);
     }
 
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public boolean deleteResident(Long id) {
         Resident resident = residentRepository.findById(id).orElse(null);
         if (resident == null) {
+            return false;
+        }
+        if (householdMemberRepository.existsByResidentId(id)) {
             return false;
         }
         residentRepository.delete(resident);
