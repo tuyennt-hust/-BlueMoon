@@ -5,6 +5,7 @@ import com.example.demo.entity.Apartment;
 import com.example.demo.entity.Resident;
 import com.example.demo.service.ApartmentService;
 import com.example.demo.service.ResidentService;
+import jakarta.validation.Valid;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -33,7 +34,7 @@ public class AdminListApartmentController {
 
     // API thêm căn hộ mới
     @PostMapping("/add-apartment")
-    public ResponseEntity<String> addApartment(@RequestBody ApartmentDTO apartmentDTO) {
+    public ResponseEntity<String> addApartment(@Valid @RequestBody ApartmentDTO apartmentDTO) {
         apartmentService.saveApartment(apartmentDTO);
         return ResponseEntity.status(HttpStatus.CREATED).body("Apartment created successfully");
     }
