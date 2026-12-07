@@ -1,8 +1,8 @@
 # Nhật ký quyết định và thống nhất — TV2
 
 **Thành viên:** TV2 (Vũ)
-**Nhánh hiện tại:** `feat/tv2/resident-history`
-**Cập nhật lần cuối:** 2026-12-06
+**Nhánh hiện tại:** `feat/tv2/residence-transition`
+**Cập nhật lần cuối:** 2026-12-07
 
 Tài liệu này ghi lại những gì TV2 và trợ lý đã thống nhất, các quyết định nghiệp vụ do TV2 đưa ra, cùng các lưu ý phối hợp. Theo xác nhận của TV2 ngày 2026-12-05, TV1, TV3, TV4 và TV5 đã duyệt mô hình nghiệp vụ được phản ánh trong [`docs/ERD.md`](../../ERD.md). Các trạng thái “cần rà soát” ghi trong bảng quyết định bên dưới phản ánh thời điểm lập câu hỏi; xác nhận nhóm này thay thế trạng thái chờ duyệt nghiệp vụ. Chi tiết API, schema/migration và cách triển khai theo từng module vẫn phải phối hợp với owner tương ứng.
 
@@ -10,7 +10,7 @@ Tài liệu này ghi lại những gì TV2 và trợ lý đã thống nhất, c�
 
 | Mã | Nội dung | Ảnh hưởng tới | Trạng thái |
 |---|---|---|---|
-| A-01 | TV2 (Vũ) phụ trách căn hộ, cư dân và chủ trì ERD; nhánh ban đầu `minhvu/resident`, nhánh hiện tại `feature/tv2-resident`. | TV1–TV5 theo các phần giao nhau được ghi trong `docs/TEAM_ASSIGNMENT.md` và `docs/FILE_OWNERSHIP.md`. | Phản ánh nhánh hiện tại được kiểm tra; chỉ ghi nhận, không thực hiện thao tác Git đổi nhánh. |
+| A-01 | TV2 (Vũ) phụ trách căn hộ, cư dân và chủ trì ERD; nhánh ban đầu là `minhvu/resident`, sau đó dùng các nhánh công việc TV2 theo từng PR. | TV1–TV5 theo các phần giao nhau được ghi trong `docs/TEAM_ASSIGNMENT.md` và `docs/FILE_OWNERSHIP.md`. | Ghi nhận lịch sử; nhánh hiện tại xem ở đầu tài liệu. |
 | A-02 | Bắt đầu bằng việc rà luồng đọc/ghi hiện có giữa `User`, `Resident` và `Apartment`; bước đầu chỉ phân tích mã, chưa sửa mã hoặc tự chốt ERD DRAFT. | TV1 (tài khoản), TV3 (phát sinh phí/hóa đơn), TV4 (dữ liệu thanh toán), TV5 (ERD/tích hợp/kiểm thử). | Đã thực hiện phân tích tĩnh. |
 | A-03 | Khi TV2 đưa ra quyết định có ảnh hưởng tới người khác hoặc module khác, trợ lý phải chỉ rõ ai bị ảnh hưởng và nội dung cần phối hợp. | Các thành viên liên quan theo quyết định cụ thể; không mặc định một quyết định TV2 có thể tự chốt thay họ. | Đã thống nhất theo yêu cầu của TV2. |
 | A-04 | Không tự quyết nội dung ERD/API đang DRAFT; không sửa mã nguồn, commit hoặc push nếu TV2 chưa yêu cầu rõ. | TV1–TV5; đặc biệt người quản lý file `SHARED` và consumer của API/ERD. | Đang áp dụng. |
@@ -261,4 +261,26 @@ TV2 đang triển khai các sửa đổi kỹ thuật sau theo phản hồi revi
 | REV-05 | Liên kết tường minh lần cư trú trước bằng `previousMembershipId`; hủy lịch chỉ khôi phục đúng lần được nối và mở lại nhiệm kỳ đại diện cũ nếu đó là người đại diện duy nhất. | TV5 | Đã cập nhật code, DTO/controller/ERD và unit test; API contract cần TV5 rà soát. |
 | REV-06 | Xóa tài khoản trong transaction; giữ Resident nếu lịch sử hộ đang tham chiếu. Vinh đã duyệt thay đổi SHARED này. | TV1 (Vinh), TV2 | Đã cập nhật; cần Vinh review chính sách tài khoản và quyền truy cập lịch sử. |
 
-Chưa triển khai phần hóa đơn/thanh toán BD-03/BD-04; tiếp tục phối hợp TV3 (Thành) và TV4 (Phúc). Cũng chưa chốt cách migration dữ liệu hộ/đại diện đã có.
+Chưa triển khai phần hóa đơn/thanh toán BD-03/BD-04; tiếp tục phối hợp TV3 (Thành) và TV4 (Phúc). Cũng chưa chốt cách migration dữ liệu hộ/đại diện đã có. PR #3 sau đó đã được merge vào `main`; các trạng thái trên là ghi nhận tại thời điểm review ngày 2026-12-07.
+
+## 11. Chuyển đổi liên kết cư dân–căn hộ cũ (2026-12-07)
+
+TV2 xác nhận nhóm đồng ý với các nguyên tắc chuyển đổi dưới đây. Đây là nguyên tắc nghiệp vụ/triển khai đã thống nhất, chưa phải script migration hay xác nhận schema MySQL. Không xóa liên kết cũ hoặc chạy migration trước khi có kế hoạch kiểm tra dữ liệu và người phụ trách DB rà soát.
+
+| Mã | Quyết định | Ảnh hưởng tới | Trạng thái |
+|---|---|---|---|
+| TRANS-01 | Chỉ tạo dữ liệu cư trú mới từ cặp căn hộ–cư dân có mặt ở cả `Resident.apartmentNumbers` và `Apartment.residentIds`. Cặp không khớp được ghi vào danh sách đối soát cho admin; giữ nguyên dữ liệu cũ tới khi xác minh xong. | TV1 (liên kết tài khoản–cư dân), TV2 (lịch sử cư trú), TV3 (phát sinh phí), TV5 (migration/kiểm thử). | Nhóm đồng ý theo xác nhận TV2 ngày 2026-12-07; cách lưu báo cáo đối soát và thực hiện migration cần TV5 rà soát. |
+| TRANS-02 | Không suy ra đại diện ban đầu từ role đăng nhập, role cư dân hay thứ tự bản ghi. Admin xác nhận đại diện cho từng hộ khi khởi tạo dữ liệu cư trú mới. | TV1 (role tài khoản), TV2 (hộ/lịch sử đại diện), TV5 (quy trình migration). | Nhóm đồng ý theo xác nhận TV2 ngày 2026-12-07; chưa chạy chuyển đổi dữ liệu. |
+| TRANS-03 | Các thay đổi nơi cư trú mới đi qua luồng hộ/thành viên có ngày hiệu lực. Giữ liên kết cũ để tương thích trong giai đoạn chuyển tiếp; chỉ ngừng ghi/bỏ liên kết cũ sau khi các consumer được chuyển sang mô hình mới. | TV1 (API và tài khoản), TV2 (căn hộ/cư trú), TV3 (phí/hóa đơn), TV5 (tích hợp). | Nhóm đồng ý theo xác nhận TV2 ngày 2026-12-07; cần lập thứ tự chuyển từng consumer trước khi đổi luồng ghi. |
+| TRANS-04 | Khi hộ đầu tiên bắt đầu cư trú tại căn hộ, TV3 cung cấp cơ chế phát sinh phí có chống tạo trùng và chỉ gọi một lần cho sự kiện bắt đầu cư trú; thêm thành viên vào hộ không tự gọi lại cơ chế đó. | TV2 (tạo hộ/thành viên), TV3 (quy tắc và tạo hóa đơn), TV5 (API/kiểm thử). | Nhóm đồng ý với nguyên tắc ngày 2026-12-07; TV3 cần xác nhận interface và điều kiện phí trước khi tích hợp. |
+| TRANS-05 | Vì liên kết cũ không có ngày chuyển đến, dùng ngày chuyển đổi làm mốc bắt đầu phần lịch sử được hệ thống theo dõi; không coi đó là ngày chuyển đến thật. Hóa đơn trước mốc này không tự gán nếu thiếu căn cứ. | TV1 (quyền lịch sử), TV2 (ngày cư trú), TV3–TV4 (hóa đơn/thanh toán cũ), TV5 (đối soát). | Nhóm đồng ý theo xác nhận TV2 ngày 2026-12-07; cần dùng cùng một ngày chuyển đổi được ghi rõ trong báo cáo. |
+| TRANS-06 | TV5 tạo báo cáo đối soát chỉ đọc. Với dữ liệu đã khớp hai phía và được admin xác nhận, dùng API quản trị hộ hiện có để tạo hộ/thành viên; cặp lệch đưa vào xử lý riêng. | TV1 (xác nhận dữ liệu cư dân), TV2 (tạo hộ/thành viên), TV5 (báo cáo/tích hợp). | Nhóm đồng ý theo xác nhận TV2 ngày 2026-12-07; TV5 phụ trách phương thức và định dạng báo cáo. |
+| TRANS-07 | Khóa chống tạo phí trùng gồm `householdId`, loại phí và kỳ thu. TV3 quản lý cơ chế phát sinh phí; tạo hộ đầu tiên gọi một lần, thêm thành viên không gọi lại. | TV2 (sự kiện tạo hộ), TV3 (hóa đơn/đơn giá), TV5 (contract/kiểm thử). | Nhóm đồng ý theo xác nhận TV2 ngày 2026-12-07; TV3 xác nhận interface triển khai. |
+| TRANS-08 | Sửa hồ sơ cư dân chỉ cập nhật thông tin cá nhân. Admin thay đổi nơi cư trú qua API hộ/thành viên có ngày hiệu lực; giữ liên kết cũ trong thời gian consumer được chuyển đổi. | TV1 (màn hình/API tài khoản), TV2 (cư trú), TV3 (phí phát sinh), TV5 (tích hợp). | Nhóm đồng ý theo xác nhận TV2 ngày 2026-12-07; cần rà các consumer và tách thao tác sửa hồ sơ khỏi đổi nơi cư trú. |
+
+### Việc tiếp theo
+
+1. TV5 lập báo cáo chỉ đọc, nêu liên kết khớp/lệch và ngày chuyển đổi được dùng làm mốc theo dõi.
+2. Admin xác nhận đại diện; sau đó tạo hộ/thành viên qua API hiện có cho từng trường hợp đã đối soát.
+3. TV1/TV2/TV5 chuyển màn hình sửa hồ sơ sang tách thông tin cá nhân khỏi nơi cư trú; giữ liên kết cũ tới khi các consumer đã chuyển.
+4. TV3 xác nhận interface phí với khóa chống trùng `householdId` + loại phí + kỳ thu trước khi TV2 tích hợp.

@@ -1,7 +1,7 @@
 # BlueMoon — Tổng quan dự án và kế hoạch TV2
 
 **Thành viên:** TV2 (Vũ)
-**Nhánh làm việc hiện tại:** `feat/tv2/resident-history`
+**Nhánh làm việc hiện tại:** `feat/tv2/residence-transition`
 **Phạm vi:** Căn hộ, cư dân và ERD
 **Trạng thái ERD:** Mô hình nghiệp vụ đã được nhóm duyệt theo xác nhận của TV2 ngày 2026-12-05; schema vật lý, migration và API vẫn cần rà soát theo owner.
 
@@ -70,35 +70,41 @@ Kiểm tra bảng đầy đủ trong [`docs/FILE_OWNERSHIP.md`](../../FILE_OWNER
 | 1 | Rà luồng căn hộ và cư dân đang có | Đã lập đối chiếu tĩnh luồng hiện tại với mô hình đích | Hoàn thành phân tích; chưa kiểm tra runtime |
 | 2 | Chốt mô hình nghiệp vụ ERD | Mô hình hộ, cư dân, lịch sử cư trú và nguyên tắc hóa đơn đã được nhóm duyệt | Ghi tại `docs/ERD.md`; API và schema vật lý còn theo owner |
 | 3 | Lập kế hoạch thay đổi theo file và phụ thuộc | Xác định file OWNER/SHARED, consumer và thứ tự triển khai | Đã rà quyền và luồng liên quan; chưa động vào file SHARED |
-| 4 | Phối hợp API và lưu hóa đơn theo hộ/thời kỳ | Giữ hành vi hóa đơn, thanh toán và quyền truy cập tương thích | TV2–TV3–TV4, phối hợp TV1/TV5; chưa sửa module người khác |
-| 5 | Chọn cách chuyển dữ liệu hiện có | Bảo toàn liên kết căn hộ/cư dân/hóa đơn trước khi thay cấu trúc | Lập cùng TV5 và owner database; chưa chạy migration |
-| 6 | Sửa lỗi review PR #3 | Lịch sử đại diện, khóa chống hộ chồng lấn/yêu cầu trùng, nối lịch chuyển căn rõ ràng, xóa tài khoản an toàn với hồ sơ lịch sử | Đã cập nhật trên `feat/tv2/resident-history`; 8 unit test mới qua; cần kiểm thử MySQL |
-| 7 | Kiểm tra luồng căn hộ/cư dân bằng dữ liệu giả | Ghi kết quả thêm/sửa/lọc căn hộ, liên kết hộ và lịch sử chuyển căn | `clean test` biên dịch thành công; 8 unit test qua; test toàn bộ dừng tại `DemoApplicationTests` do MySQL local từ chối kết nối |
+| 4 | Phối hợp API và lưu hóa đơn theo hộ/thời kỳ | Giữ hành vi hóa đơn, thanh toán và quyền truy cập tương thích | PR #3 đã merge; luồng nhắc hạn và thanh toán thực tế còn cần TV3/TV4 rà soát |
+| 5 | Chọn cách chuyển dữ liệu hiện có | Chỉ chuyển cặp liên kết cũ khớp ở hai phía; admin xác nhận đại diện; dùng ngày chuyển đổi làm mốc theo dõi, không coi là ngày chuyển đến thật; giữ liên kết cũ trong giai đoạn tương thích | Nguyên tắc được nhóm đồng ý ngày 2026-12-07; chưa chạy trên DB |
+| 6 | Sửa lỗi review PR #3 | Lịch sử đại diện, khóa chống hộ chồng lấn/yêu cầu trùng, nối lịch chuyển căn rõ ràng, xóa tài khoản an toàn với hồ sơ lịch sử | Đã merge vào `main`; nhật ký nhóm ghi suite 27/27 tại commit hoàn thiện PR. Đây là kết quả của nhóm, không phải test mới chạy tại local trong lượt này |
+| 7 | Kiểm tra luồng căn hộ/cư dân bằng dữ liệu giả | Ghi kết quả thêm/sửa/lọc căn hộ, liên kết hộ và lịch sử chuyển căn | Chưa chạy lại tại local. Máy hiện không tìm thấy Docker/MySQL; cần DB thử riêng cho kiểm tra tích hợp |
+| 8 | Lập thứ tự chuyển các luồng đọc/ghi sang Household | Chuyển thay đổi nơi cư trú sang API hộ; giữ liên kết cũ tới khi từng consumer được chuyển | Nguyên tắc được nhóm đồng ý ngày 2026-12-07; cần TV1/TV3/TV5 phối hợp theo từng file SHARED |
+| 9 | Nối tạo hộ đầu tiên với phát sinh phí | Một lần tạo phí có chống trùng khi hộ đầu tiên bắt đầu cư trú; thêm thành viên không gọi lại cơ chế đó | Nguyên tắc được nhóm đồng ý ngày 2026-12-07; TV3 cần xác nhận interface và điều kiện trước khi tích hợp |
+| 10 | Báo cáo đối soát trước migration | Báo cặp liên kết khớp/lệch theo hai phía, chỉ đọc; admin xác nhận đại diện trước khi dùng API hiện có tạo hộ/thành viên | TV5 phụ trách báo cáo; chưa có database local để chạy và đối chiếu kết quả |
+| 11 | Xem lịch sử hộ trên giao diện admin | Giao diện đọc lịch sử hộ/thành viên | Tạm dừng theo yêu cầu TV2 tập trung backend; không có thay đổi frontend nào được giữ lại |
+| 12 | Sửa validation backend cho dữ liệu căn hộ | Constraints đúng kiểu dữ liệu và kiểm tra số căn hộ không gọi nhầm validator tên tài khoản | Đã sửa constraints, thêm validator riêng và bật `@Valid` cho endpoint tạo căn hộ sau khi TV1/TV3 xác nhận. Endpoint sửa giữ nguyên. Compile bằng JDK 17/Maven 3.9.9 thành công ngày 2026-12-07; chưa chạy test. |
 
-## 6. Các vấn đề cần thống nhất trước khi triển khai
+## 6. Các việc phối hợp kỹ thuật còn lại
 
 Mô hình nghiệp vụ đã được duyệt; các điểm dưới đây là bước phối hợp kỹ thuật trước khi triển khai, không phải yêu cầu duyệt lại mô hình:
 
-1. TV1 rà thay đổi đã duyệt cho thao tác xóa tài khoản: transaction dùng chung, xóa User nhưng giữ Resident khi HouseholdMember tham chiếu; thống nhất chính sách khóa tài khoản và quyền xem hóa đơn lịch sử.
-2. TV3/TV4/TV5 xác định cách hóa đơn và nhắc hạn dựa trên hộ/đại diện theo thời kỳ; hiện nhắc hạn dùng danh sách cư dân hiện tại của căn hộ.
-3. TV5 cùng TV2 rà khóa ngoại, index, validation và phương án chuyển dữ liệu hiện tại.
-4. TV3 xác nhận nhánh phí `RENT` và ảnh hưởng phí khi tạm vắng trước khi thay đổi logic phát sinh phí.
-5. TV1/TV3 rà luồng cập nhật cư dân: `AdminListUserController` gọi cập nhật căn hộ, sau đó `UserService.updateUser` cũng gỡ/thêm liên kết và có thể chạy lại logic tạo hóa đơn đầu vào căn hộ. Chưa thay đổi vì đây là vùng `SHARED` và ảnh hưởng phí.
-6. TV3 xác nhận luồng tạo hộ/thành viên mới có gọi cơ chế sinh phí hiện tại trong `ApartmentService` hay tách riêng việc sinh phí theo kỳ. Hiện API hộ mới không gọi cơ chế này.
-7. Các thành viên thống nhất thứ tự PR và cách tích hợp nếu có thay đổi vào file `SHARED`.
+1. TV3/TV4/TV5 rà việc nhắc hạn hóa đơn: hiện `BillService.sendPaymentReminders` lấy cư dân hiện tại qua căn hộ, có thể nhắc người mới về hóa đơn cũ.
+2. TV5 cùng TV2 xác định cách chạy đối soát chỉ đọc, báo cặp liên kết lệch và rà FK/index/validation; dùng ngày chuyển đổi làm mốc theo dõi, không backfill ngày chuyển đến hay hóa đơn cũ thiếu căn cứ.
+3. TV3 xác nhận ý nghĩa `ApartmentStatus.RENT` và ảnh hưởng phí khi tạm vắng trước khi thay logic phí.
+4. TV1/TV2/TV5 chuyển màn hình/API cập nhật cư dân khỏi việc sửa trực tiếp `apartmentNumbers`; nơi cư trú mới phải qua luồng hộ/thành viên có ngày hiệu lực.
+5. TV3 cung cấp interface phát sinh phí có khóa chống trùng theo `householdId`, loại phí và kỳ thu; TV2 chỉ tích hợp sau khi owner xác nhận.
+6. Thống nhất thứ tự chuyển từng consumer và thời điểm ngừng ghi liên kết cũ; không xóa liên kết cũ trước khi hoàn tất chuyển đổi.
+
+PR #3 đã xử lý các lỗi review về lịch sử cư trú, đổi đại diện và tài khoản có hóa đơn; các mục này không còn là đầu việc sửa PR #3. Các nguyên tắc chuyển đổi ở mục 5 được nhóm đồng ý ngày 2026-12-07, nhưng chi tiết migration và interface phí vẫn cần owner rà soát.
 
 ### Quan sát tích hợp từ mã (đọc tĩnh, chưa chạy)
 
 - `ApartmentService.updateResident` tạo một số hóa đơn khi căn hộ từ chưa có cư dân sang có cư dân. Các route hộ mới hiện không gọi phương thức này.
 - `AdminListUserController` có đường cập nhật cư dân gọi đồng bộ căn hộ trước, rồi tiếp tục gọi `UserService.updateUser`; hai luồng cùng sửa liên kết cư dân/căn hộ và có thể lặp tác dụng phụ tạo phí.
-- `AdminListUserController` có thao tác khóa/xóa tài khoản gỡ cư dân khỏi căn hộ; luồng xóa còn gọi xóa hồ sơ cư dân. Điều này cần đổi sang kết thúc cư trú có lịch sử, sau khi TV1 và TV2 thống nhất vòng đời tài khoản.
+- Luồng xóa tài khoản đã được sửa trong PR #3 theo review; cần giữ kết quả đó khi chuyển consumer sang Household.
 - `BillService.sendPaymentReminders` tra cư dân đang liên kết với căn hộ hiện tại và gửi nhắc hạn cho họ. Theo quyết định về hóa đơn lịch sử, đây có thể gửi thông tin hóa đơn cũ cho cư dân đến sau; cần TV1, TV3 và TV4 rà quyền/người nhận.
 
-Các điểm trên là khoảng cách giữa luồng legacy và mô hình mới, không phải bằng chứng runtime. Luồng xóa tài khoản đã được Vinh duyệt để sửa; các điểm hóa đơn/phí tiếp tục chờ owner tương ứng.
+Các điểm trên là khoảng cách giữa luồng legacy và mô hình mới, không phải bằng chứng runtime. Các luồng hóa đơn/phí tiếp tục thuộc owner tương ứng.
 
 ## 7. Kiểm tra môi trường hiện tại
 
-Lần kiểm tra môi trường trước cho thấy máy có JDK 17 tại `C:\Program Files\Eclipse Adoptium\jdk-17.0.18.8-hotspot\`, nhưng Java mặc định của terminal là 25.0.2; cần đặt `JAVA_HOME` trỏ tới JDK 17 trước khi chạy backend. Có Node 26.13.1 và npm 11.20.0; PowerShell cần gọi `npm.cmd` do chính sách chặn `npm.ps1`. Docker chưa được tìm thấy trong PATH. Chưa có các file cấu hình local `mysql/.env`, `Backend/.env.local`, `FrontEnd/.env`. Nhánh hiện tại được xác nhận là `feat/tv2/resident-history`.
+Lần kiểm tra ngày 2026-12-07 thấy JDK 17 tại `C:\Program Files\Eclipse Adoptium\jdk-17.0.18.8-hotspot\`, Maven Wrapper 3.9.9 và Node/npm có sẵn. Java mặc định của terminal vẫn là 25.0.2 nên cần đặt `JAVA_HOME` trỏ tới JDK 17 khi chạy backend; PowerShell cần gọi `npm.cmd`. Docker và MySQL service chưa được tìm thấy. Nhánh làm việc hiện tại là `feat/tv2/residence-transition`.
 
 Đây là kiểm tra sự hiện diện/phiên bản công cụ, chưa phải kết quả chạy ứng dụng. Xem các bước khởi động và cấu hình trong [`LOCAL_SETUP.md`](../../../LOCAL_SETUP.md); dùng dữ liệu thử riêng và không dùng database chứa dữ liệu cần giữ.
 
