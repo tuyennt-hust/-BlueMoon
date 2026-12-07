@@ -4,7 +4,7 @@
 **Nhánh hiện tại:** `feat/tv2/resident-history`
 **Cập nhật lần cuối:** 2026-12-06
 
-Tài liệu này ghi lại những gì TV2 và trợ lý đã thống nhất, các quyết định nghiệp vụ do TV2 đưa ra, cùng các lưu ý phối hợp. Theo xác nhận của TV2 ngày 2026-12-05, TV1, TV3, TV4 và TV5 đã duyệt mô hình nghiệp vụ được phản ánh trong [`docs/ERD.md`](docs/ERD.md). Các trạng thái “cần rà soát” ghi trong bảng quyết định bên dưới phản ánh thời điểm lập câu hỏi; xác nhận nhóm này thay thế trạng thái chờ duyệt nghiệp vụ. Chi tiết API, schema/migration và cách triển khai theo từng module vẫn phải phối hợp với owner tương ứng.
+Tài liệu này ghi lại những gì TV2 và trợ lý đã thống nhất, các quyết định nghiệp vụ do TV2 đưa ra, cùng các lưu ý phối hợp. Theo xác nhận của TV2 ngày 2026-12-05, TV1, TV3, TV4 và TV5 đã duyệt mô hình nghiệp vụ được phản ánh trong [`docs/ERD.md`](../../ERD.md). Các trạng thái “cần rà soát” ghi trong bảng quyết định bên dưới phản ánh thời điểm lập câu hỏi; xác nhận nhóm này thay thế trạng thái chờ duyệt nghiệp vụ. Chi tiết API, schema/migration và cách triển khai theo từng module vẫn phải phối hợp với owner tương ứng.
 
 ## 1. Đã thống nhất
 
@@ -94,7 +94,7 @@ Tài liệu này ghi lại những gì TV2 và trợ lý đã thống nhất, c�
 | D-71 | Thời gian thành viên của một hộ phải nằm trong thời gian hộ đó; khi thành viên cuối cùng rời đi, hộ cũng kết thúc. | **TV2:** dữ liệu thành viên/hộ. **TV5:** validation. **TV3–TV4:** tham chiếu bill theo thời kỳ. | TV2 đã đồng ý; cần TV3–TV5 rà soát các trường hợp đổi ngày lịch sử. |
 | D-72 | Không cascade xóa bản ghi lịch sử; chỉ cho xóa căn hộ chưa từng liên kết với hộ, cư dân hoặc hóa đơn. | **TV2:** API xóa. **TV3–TV4:** bảo toàn bill/payment. **TV5:** FK và validation. | TV2 đã đồng ý; cần TV3–TV5 rà soát quy tắc xóa và tương thích dữ liệu hiện có. |
 
-TV2 báo cáo nhóm đã duyệt mô hình nghiệp vụ căn hộ, hộ gia đình, cư dân, lịch sử cư trú và liên kết hóa đơn; trạng thái được ghi nhận tại [`docs/ERD.md`](docs/ERD.md). D-01 không đưa quản lý **chủ sở hữu** căn hộ vào phạm vi hiện tại.
+TV2 báo cáo nhóm đã duyệt mô hình nghiệp vụ căn hộ, hộ gia đình, cư dân, lịch sử cư trú và liên kết hóa đơn; trạng thái được ghi nhận tại [`docs/ERD.md`](../../ERD.md). D-01 không đưa quản lý **chủ sở hữu** căn hộ vào phạm vi hiện tại.
 
 ## 3. Câu hỏi phối hợp được ghi trước khi nhóm duyệt mô hình
 
@@ -122,7 +122,7 @@ Các câu hỏi dưới đây được lập trước khi TV2 xác nhận nhóm 
 
 ## 4. Tóm tắt mô hình ERD đã được nhóm duyệt
 
-Sơ đồ dưới đây tóm tắt mô hình nghiệp vụ nhóm đã duyệt theo xác nhận của TV2 ngày 2026-12-05. [`docs/ERD.md`](docs/ERD.md) là tài liệu ERD chính thức. Sơ đồ này chưa phải schema MySQL đã triển khai; các mục `Bill`/payment, API, migration và ràng buộc vật lý vẫn cần phối hợp owner.
+Sơ đồ dưới đây tóm tắt mô hình nghiệp vụ nhóm đã duyệt theo xác nhận của TV2 ngày 2026-12-05. [`docs/ERD.md`](../../ERD.md) là tài liệu ERD chính thức. Sơ đồ này chưa phải schema MySQL đã triển khai; các mục `Bill`/payment, API, migration và ràng buộc vật lý vẫn cần phối hợp owner.
 
 ```mermaid
 erDiagram
@@ -225,12 +225,12 @@ Khi có quyết định mới, bổ sung mã, nội dung và ngày; trạng thá
 
 ## 8. Tài liệu liên quan
 
-- [Kế hoạch TV2](TV2_PLAN.md)
-- [Phân công thành viên](docs/TEAM_ASSIGNMENT.md)
-- [Quyền phụ trách file](docs/FILE_OWNERSHIP.md)
-- [ERD — mô hình nghiệp vụ nhóm đã duyệt](docs/ERD.md)
-- [API contract](docs/API_CONTRACT.md)
-- [Yêu cầu hệ thống](docs/REQUIREMENTS.md)
+- [Kế hoạch TV2](PLAN.md)
+- [Phân công thành viên](../../TEAM_ASSIGNMENT.md)
+- [Quyền phụ trách file](../../FILE_OWNERSHIP.md)
+- [ERD — mô hình nghiệp vụ nhóm đã duyệt](../../ERD.md)
+- [API contract](../../API_CONTRACT.md)
+- [Yêu cầu hệ thống](../../REQUIREMENTS.md)
 
 ## 9. Quyết định triển khai API hộ gia đình (2026-12-06)
 

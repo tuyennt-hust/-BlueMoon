@@ -20,7 +20,7 @@ Tài liệu này tóm tắt phần việc TV2 dựa trên `docs/PROJECT_CONTEXT.
 | Database | MySQL | Lưu tài khoản, căn hộ, cư dân và dữ liệu nghiệp vụ |
 | Môi trường local | Docker Compose, Maven Wrapper, npm | Khởi chạy MySQL và phát triển ứng dụng trên máy cá nhân |
 
-Hướng dẫn cấu hình chi tiết nằm trong [`LOCAL_SETUP.md`](LOCAL_SETUP.md). Không đưa mật khẩu, khóa JWT hay dữ liệu cá nhân thật vào tài liệu hoặc Git.
+Hướng dẫn cấu hình chi tiết nằm trong [`LOCAL_SETUP.md`](../../../LOCAL_SETUP.md). Không đưa mật khẩu, khóa JWT hay dữ liệu cá nhân thật vào tài liệu hoặc Git.
 
 ## 3. Các thành phần chính
 
@@ -61,7 +61,7 @@ Theo `docs/TEAM_ASSIGNMENT.md`, TV2 phụ trách:
 - Frontend: `FrontEnd/src/views/admin/user/` và hai `ApartmentList.js` trong hồ sơ admin/cư dân.
 - Các DTO/entity/controller tài khoản của TV1, dữ liệu hóa đơn của TV3/TV4 và file tích hợp của TV5 chỉ được đọc theo vai trò `DEPENDENCY` hoặc sửa sau khi thống nhất.
 
-Kiểm tra bảng đầy đủ trong [`docs/FILE_OWNERSHIP.md`](docs/FILE_OWNERSHIP.md) trước mỗi thay đổi. File `LEGACY` hoặc `UNASSIGNED` cần kiểm tra consumer và xác định người phụ trách trước khi sửa.
+Kiểm tra bảng đầy đủ trong [`docs/FILE_OWNERSHIP.md`](../../FILE_OWNERSHIP.md) trước mỗi thay đổi. File `LEGACY` hoặc `UNASSIGNED` cần kiểm tra consumer và xác định người phụ trách trước khi sửa.
 
 ## 5. Kế hoạch thực hiện
 
@@ -100,16 +100,16 @@ Các điểm trên là khoảng cách giữa luồng legacy và mô hình mới,
 
 Lần kiểm tra môi trường trước cho thấy máy có JDK 17 tại `C:\Program Files\Eclipse Adoptium\jdk-17.0.18.8-hotspot\`, nhưng Java mặc định của terminal là 25.0.2; cần đặt `JAVA_HOME` trỏ tới JDK 17 trước khi chạy backend. Có Node 26.13.1 và npm 11.20.0; PowerShell cần gọi `npm.cmd` do chính sách chặn `npm.ps1`. Docker chưa được tìm thấy trong PATH. Chưa có các file cấu hình local `mysql/.env`, `Backend/.env.local`, `FrontEnd/.env`. Nhánh hiện tại được xác nhận là `feat/tv2/resident-history`.
 
-Đây là kiểm tra sự hiện diện/phiên bản công cụ, chưa phải kết quả chạy ứng dụng. Xem các bước khởi động và cấu hình trong [`LOCAL_SETUP.md`](LOCAL_SETUP.md); dùng dữ liệu thử riêng và không dùng database chứa dữ liệu cần giữ.
+Đây là kiểm tra sự hiện diện/phiên bản công cụ, chưa phải kết quả chạy ứng dụng. Xem các bước khởi động và cấu hình trong [`LOCAL_SETUP.md`](../../../LOCAL_SETUP.md); dùng dữ liệu thử riêng và không dùng database chứa dữ liệu cần giữ.
 
 ## 8. Tài liệu tham chiếu
 
-- [Bối cảnh dự án](docs/PROJECT_CONTEXT.md)
-- [Yêu cầu hệ thống](docs/REQUIREMENTS.md)
-- [Phân công thành viên](docs/TEAM_ASSIGNMENT.md)
-- [Quyền phụ trách file](docs/FILE_OWNERSHIP.md)
-- [ERD — mô hình nghiệp vụ nhóm đã duyệt](docs/ERD.md)
-- [API contract](docs/API_CONTRACT.md)
-- [Kế hoạch kiểm thử](docs/TEST_PLAN.md)
-- [Nhật ký công việc](docs/TASK_LOG.md)
-- [Hướng dẫn chạy local](LOCAL_SETUP.md)
+- [Bối cảnh dự án](../../PROJECT_CONTEXT.md)
+- [Yêu cầu hệ thống](../../REQUIREMENTS.md)
+- [Phân công thành viên](../../TEAM_ASSIGNMENT.md)
+- [Quyền phụ trách file](../../FILE_OWNERSHIP.md)
+- [ERD — mô hình nghiệp vụ nhóm đã duyệt](../../ERD.md)
+- [API contract](../../API_CONTRACT.md)
+- [Kế hoạch kiểm thử](../../TEST_PLAN.md)
+- [Nhật ký công việc](../../TASK_LOG.md)
+- [Hướng dẫn chạy local](../../../LOCAL_SETUP.md)
