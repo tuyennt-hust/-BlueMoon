@@ -34,4 +34,14 @@ public interface HouseholdRepository extends JpaRepository<Household, Long> {
     long countOverlappingHouseholds(@Param("apartmentId") Long apartmentId,
                                     @Param("startDate") LocalDate startDate,
                                     @Param("endDate") LocalDate endDate);
+
+    @Query("SELECT COUNT(h) FROM Household h " +
+           "WHERE h.id <> :excludedHouseholdId " +
+           "AND h.apartment.id = :apartmentId " +
+           "AND (:endDate IS NULL OR h.startDate <= :endDate) " +
+           "AND (h.endDate IS NULL OR h.endDate >= :startDate)")
+    long countOverlappingHouseholdsExcludingId(@Param("excludedHouseholdId") Long excludedHouseholdId,
+                                               @Param("apartmentId") Long apartmentId,
+                                               @Param("startDate") LocalDate startDate,
+                                               @Param("endDate") LocalDate endDate);
 }

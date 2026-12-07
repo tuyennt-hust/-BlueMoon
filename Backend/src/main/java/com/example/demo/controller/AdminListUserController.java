@@ -104,6 +104,9 @@ public class AdminListUserController {
         User user = userService.findById(id);
         if (user == null || user.getResidentId() == null) return ResponseEntity.status(404).body("User not found");
         boolean deleted = userService.deleteUser(id);
+        if (deleted && userService.isResidentAccessRestricted(id)) {
+            return ResponseEntity.ok("account_retained_for_unpaid_legacy_bills");
+        }
         return deleted ? ResponseEntity.ok("success") : ResponseEntity.status(500).body("error");
     }
 
@@ -190,6 +193,7 @@ public class AdminListUserController {
 
         int count = 0;
         List<Long> failed = new ArrayList<>();
+        List<Long> retainedForUnpaidBills = new ArrayList<>();
 
         for (Long id : ids) {
             User user = userService.findById(id);
@@ -199,6 +203,8 @@ public class AdminListUserController {
             }
             if (!userService.deleteUser(id)) {
                 failed.add(id);
+            } else if (userService.isResidentAccessRestricted(id)) {
+                retainedForUnpaidBills.add(id);
             } else {
                 count++;
             }
@@ -206,6 +212,7 @@ public class AdminListUserController {
 
         result.put("success", failed.isEmpty());
         result.put("deletedCount", count);
+        result.put("retainedForUnpaidBillsIds", retainedForUnpaidBills);
         result.put("failedIds", failed);
         return ResponseEntity.ok(result);
     }

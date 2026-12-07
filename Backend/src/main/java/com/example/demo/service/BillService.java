@@ -19,6 +19,8 @@ import com.example.demo.enums.BillStatus;
 import com.example.demo.enums.BillType;
 import com.example.demo.repository.ApartmentRepository;
 import com.example.demo.repository.BillRepository;
+import com.example.demo.repository.HouseholdRepository;
+import com.example.demo.repository.HouseholdRepresentativeHistoryRepository;
 import com.example.demo.repository.ResidentRepository;
 
 @Service
@@ -31,6 +33,10 @@ public class BillService {
     private NotificationService notificationService;
     @Autowired
     private ResidentRepository residentRepository;
+    @Autowired
+    private HouseholdRepository householdRepository;
+    @Autowired
+    private HouseholdRepresentativeHistoryRepository representativeHistoryRepository;
     // @Autowired
     // private SepayQrService sepayQrService;
     @Autowired
@@ -184,6 +190,7 @@ public class BillService {
         bill.setDueDate(billDTO.getDueDate());
         bill.setDescription(billDTO.getDescription());
         bill.setStatus(BillStatus.UNPAID);
+        snapshotHouseholdRepresentative(bill);
         
         billRepository.save(bill);
         String timestamp = LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyyMMddHHmmss"));
@@ -279,6 +286,7 @@ public class BillService {
         bill.setDescription(message + apartment.getApartmentNumber());
         bill.setStatus(BillStatus.UNPAID);
         bill.setAmount((double) apartment.getArea() * fee);
+        snapshotHouseholdRepresentative(bill);
         billRepository.save(bill);
 
         // Gán mã tham chiếu và tạo mã QR
@@ -307,6 +315,25 @@ public class BillService {
             apartment.setBillIds(billIds);
             apartmentRepository.save(apartment);
         }
+    }
+
+    private void snapshotHouseholdRepresentative(Bill bill) {
+        Apartment apartment = apartmentRepository.findByApartmentNumber(bill.getApartmentNumber());
+        if (apartment == null || apartment.getId() == null) {
+            return;
+        }
+
+        LocalDateTime issuedAt = bill.getCreatedAt() == null ? LocalDateTime.now() : bill.getCreatedAt();
+        Household household = householdRepository.findHouseholdOnDate(apartment.getId(), issuedAt.toLocalDate())
+                .orElse(null);
+        if (household == null) {
+            return;
+        }
+
+        representativeHistoryRepository.findCurrent(household.getId(), issuedAt).ifPresent(history -> {
+            bill.setHouseholdId(household.getId());
+            bill.setRepresentativeResidentIdAtIssue(history.getResident().getId());
+        });
     }
 
     @Transactional

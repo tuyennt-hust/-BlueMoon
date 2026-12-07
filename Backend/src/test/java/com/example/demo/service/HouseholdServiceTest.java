@@ -165,7 +165,7 @@ class HouseholdServiceTest {
         LocalDate startDate = LocalDate.now().plusDays(10);
         LocalDate previousEndDate = startDate.minusDays(1);
         Apartment apartment = apartment(7L);
-        Household futureHousehold = household(30L, apartment, startDate);
+        Household futureHousehold = household(30L, apartment(8L), startDate);
         Household previousHousehold = household(20L, apartment, startDate.minusDays(30));
         previousHousehold.setEndDate(previousEndDate);
         Resident resident = resident(12L);
@@ -183,8 +183,11 @@ class HouseholdServiceTest {
         when(householdMemberRepository.findByIdWithDetails(41L)).thenReturn(Optional.of(futureStay));
         when(householdMemberRepository.findByIdWithDetails(40L)).thenReturn(Optional.of(previousStay));
         when(apartmentRepository.findById(7L)).thenReturn(Optional.of(apartment));
+        when(apartmentRepository.findById(8L)).thenReturn(Optional.of(futureHousehold.getApartment()));
         when(householdRepository.findByIdForUpdate(30L)).thenReturn(Optional.of(futureHousehold));
         when(householdRepository.findByIdForUpdate(20L)).thenReturn(Optional.of(previousHousehold));
+        when(householdRepository.countOverlappingHouseholdsExcludingId(20L, 7L,
+                previousHousehold.getStartDate(), null)).thenReturn(0L);
         when(residentRepository.findById(12L)).thenReturn(Optional.of(resident));
         when(householdMemberRepository.findByIdWithDetailsForUpdate(41L)).thenReturn(Optional.of(futureStay));
         when(householdMemberRepository.existsByPreviousMembershipId(41L)).thenReturn(false);
@@ -203,6 +206,69 @@ class HouseholdServiceTest {
         verify(householdMemberRepository, never()).findByResidentIdOrderByStartDateDesc(12L);
         verify(representativeHistoryRepository).deleteByHouseholdId(30L);
         verify(householdRepository).delete(futureHousehold);
+    }
+
+    @Test
+    void cancellingTransferFailsBeforeRestoringSourceHouseholdWhenNextHouseholdOverlaps() {
+        LocalDate startDate = LocalDate.now().plusDays(10);
+        LocalDate previousEndDate = startDate.minusDays(1);
+        Apartment sourceApartment = apartment(7L);
+        Apartment destinationApartment = apartment(8L);
+        Household futureHousehold = household(30L, destinationApartment, startDate);
+        Household previousHousehold = household(20L, sourceApartment, startDate.minusDays(30));
+        previousHousehold.setEndDate(previousEndDate);
+        Resident resident = resident(12L);
+        HouseholdMember previousStay = member(40L, previousHousehold, resident, HouseholdRole.HEAD,
+                startDate.minusDays(30), previousEndDate);
+        HouseholdMember futureStay = member(41L, futureHousehold, resident, HouseholdRole.HEAD,
+                startDate, null);
+        futureStay.setPreviousMembership(previousStay);
+
+        when(householdMemberRepository.findByIdWithDetails(41L)).thenReturn(Optional.of(futureStay));
+        when(householdMemberRepository.findByIdWithDetails(40L)).thenReturn(Optional.of(previousStay));
+        when(apartmentRepository.findById(7L)).thenReturn(Optional.of(sourceApartment));
+        when(apartmentRepository.findById(8L)).thenReturn(Optional.of(destinationApartment));
+        when(householdRepository.findByIdForUpdate(20L)).thenReturn(Optional.of(previousHousehold));
+        when(householdRepository.findByIdForUpdate(30L)).thenReturn(Optional.of(futureHousehold));
+        when(residentRepository.findById(12L)).thenReturn(Optional.of(resident));
+        when(householdMemberRepository.findByIdWithDetailsForUpdate(41L)).thenReturn(Optional.of(futureStay));
+        when(householdMemberRepository.existsByPreviousMembershipId(41L)).thenReturn(false);
+        when(householdMemberRepository.findByHouseholdIdOrderByStartDateAsc(30L)).thenReturn(List.of(futureStay));
+        when(householdMemberRepository.findByIdWithDetailsForUpdate(40L)).thenReturn(Optional.of(previousStay));
+        when(householdRepository.countOverlappingHouseholdsExcludingId(20L, 7L,
+                previousHousehold.getStartDate(), null)).thenReturn(1L);
+
+        assertThrows(IllegalStateException.class, () -> householdService.cancelFutureMembership(41L));
+
+        assertEquals(previousEndDate, previousStay.getEndDate());
+        assertEquals(previousEndDate, previousHousehold.getEndDate());
+        verify(householdMemberRepository, never()).delete(futureStay);
+        verify(householdRepository, never()).save(previousHousehold);
+    }
+
+    @Test
+    void endingLegacyHouseholdWithoutRepresentativeHistoryDoesNotInventHistory() {
+        LocalDate today = LocalDate.now();
+        Apartment apartment = apartment(7L);
+        Household household = household(30L, apartment, today.minusDays(20));
+        Resident resident = resident(12L);
+        HouseholdMember head = member(40L, household, resident, HouseholdRole.HEAD,
+                today.minusDays(20), null);
+
+        when(householdMemberRepository.findByIdWithResident(40L)).thenReturn(Optional.of(head));
+        when(apartmentRepository.findById(7L)).thenReturn(Optional.of(apartment));
+        when(householdRepository.findByIdForUpdate(30L)).thenReturn(Optional.of(household));
+        when(residentRepository.findById(12L)).thenReturn(Optional.of(resident));
+        when(householdMemberRepository.findByIdWithDetailsForUpdate(40L)).thenReturn(Optional.of(head));
+        when(householdMemberRepository.findByHouseholdIdOrderByStartDateAsc(30L)).thenReturn(List.of(head));
+        when(representativeHistoryRepository.findCurrentForUpdate(30L,
+                today.plusDays(1).atStartOfDay().minusNanos(1_000))).thenReturn(Optional.empty());
+
+        householdService.endMembership(40L, today);
+
+        assertEquals(today, head.getEndDate());
+        assertEquals(today, household.getEndDate());
+        verify(representativeHistoryRepository, never()).save(any(HouseholdRepresentativeHistory.class));
     }
 
     private static Apartment apartment(Long id) {

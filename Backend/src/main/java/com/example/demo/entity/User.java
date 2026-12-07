@@ -29,6 +29,9 @@ public class User implements UserDetails {
 
     private boolean activation = true;
 
+    @Column(name = "resident_access_restricted", nullable = false)
+    private boolean residentAccessRestricted;
+
     private Long residentId;
     private String dateCreated;
 
@@ -65,6 +68,6 @@ public class User implements UserDetails {
 
     @Override
     public boolean isEnabled() {
-        return true;
+        return activation;
     }
 }

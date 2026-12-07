@@ -5,6 +5,9 @@ import com.example.demo.dto.ResidentDTO;
 import com.example.demo.dto.UserDTO;
 import com.example.demo.entity.Resident;
 import com.example.demo.entity.User;
+import com.example.demo.entity.Bill;
+import com.example.demo.enums.BillStatus;
+import com.example.demo.repository.BillRepository;
 import com.example.demo.repository.ResidentRepository;
 import com.example.demo.repository.UserRepository;
 import com.example.demo.repository.HouseholdMemberRepository;
@@ -18,6 +21,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 
 import java.util.*;
+import java.time.LocalDate;
 
 @Service
 public class UserService {
@@ -30,6 +34,9 @@ public class UserService {
 
     @Autowired
     private HouseholdMemberRepository householdMemberRepository;
+
+    @Autowired
+    private BillRepository billRepository;
 
     @Autowired
     private ApartmentService apartmentService;
@@ -136,6 +143,20 @@ public class UserService {
             }
 
             boolean hasResidenceHistory = householdMemberRepository.existsByResidentId(resident.getId());
+            boolean hasUnpaidBillsAsRepresentative = billRepository
+                    .existsByRepresentativeResidentIdAtIssueAndStatus(resident.getId(), BillStatus.UNPAID);
+            if (hasResidenceHistory && hasUnpaidBillsAsRepresentative) {
+                boolean currentlyResiding = householdMemberRepository
+                        .findMembershipForResidentOnDate(resident.getId(), LocalDate.now()).isPresent();
+                if (currentlyResiding) {
+                    return false;
+                }
+
+                user.setResidentAccessRestricted(true);
+                userRepository.save(user);
+                return true;
+            }
+
             if (!hasResidenceHistory) {
                 apartmentService.deleteResident(resident);
             }
@@ -146,6 +167,32 @@ public class UserService {
             return true;
         }
         return false;
+    }
+
+    public List<Bill> getUnpaidBillsForRestrictedUser(String username) {
+        User user = userRepository.findByName(username);
+        if (user == null || !user.isResidentAccessRestricted()) {
+            return List.of();
+        }
+        return billRepository.findByRepresentativeResidentIdAtIssueAndStatusOrderByDueDateAsc(
+                user.getResidentId(), BillStatus.UNPAID);
+    }
+
+    public boolean canRestrictedUserAccessBill(String username, Long billId) {
+        User user = userRepository.findByName(username);
+        if (user == null || !user.isResidentAccessRestricted() || user.getResidentId() == null) {
+            return false;
+        }
+        return billRepository.findById(billId)
+                .filter(bill -> bill.getStatus() == BillStatus.UNPAID)
+                .filter(bill -> user.getResidentId().equals(bill.getRepresentativeResidentIdAtIssue()))
+                .isPresent();
+    }
+
+    public boolean isResidentAccessRestricted(Long userId) {
+        return userRepository.findById(userId)
+                .map(User::isResidentAccessRestricted)
+                .orElse(false);
     }
 
     public String changePassword(Long userId, String oldPassword, String newPassword) {

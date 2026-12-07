@@ -316,17 +316,29 @@ public class HouseholdService {
                 : householdMemberRepository.findByIdWithDetailsForUpdate(previousMembershipId)
                         .orElseThrow(() -> new EntityNotFoundException("Không tìm thấy lần cư trú trước"));
 
+        LocalDate previousEndDate = member.getStartDate().minusDays(1);
+        if (previousMembership != null &&
+                (!previousMembership.getResident().getId().equals(resident.getId()) ||
+                 !previousEndDate.equals(previousMembership.getEndDate()))) {
+            throw new IllegalStateException("Liên kết lần cư trú trước không còn hợp lệ");
+        }
+        Household previousHousehold = previousMembership == null ? null : previousMembership.getHousehold();
+        boolean reopenPreviousHousehold = previousHousehold != null &&
+                previousEndDate.equals(previousHousehold.getEndDate());
+        if (reopenPreviousHousehold && householdRepository.countOverlappingHouseholdsExcludingId(
+                previousHousehold.getId(),
+                previousHousehold.getApartment().getId(),
+                previousHousehold.getStartDate(),
+                null) > 0) {
+            throw new IllegalStateException(
+                    "Không thể hủy lịch chuyển căn vì căn hộ nguồn đã có hộ khác trong khoảng thời gian cần khôi phục");
+        }
+
         householdMemberRepository.delete(member);
         if (previousMembership != null) {
-            LocalDate previousEndDate = member.getStartDate().minusDays(1);
-            if (!previousMembership.getResident().getId().equals(resident.getId()) ||
-                    !previousEndDate.equals(previousMembership.getEndDate())) {
-                throw new IllegalStateException("Liên kết lần cư trú trước không còn hợp lệ");
-            }
             previousMembership.setEndDate(null);
             householdMemberRepository.save(previousMembership);
-            Household previousHousehold = previousMembership.getHousehold();
-            if (previousEndDate.equals(previousHousehold.getEndDate())) {
+            if (reopenPreviousHousehold) {
                 previousHousehold.setEndDate(null);
                 householdRepository.save(previousHousehold);
                 if (previousMembership.getHouseholdRole() == HouseholdRole.HEAD) {
@@ -459,7 +471,11 @@ public class HouseholdService {
         LocalDateTime justBeforeClosure = effectiveTo.minusNanos(1_000);
         HouseholdRepresentativeHistory current = representativeHistoryRepository
                 .findCurrentForUpdate(householdId, justBeforeClosure)
-                .orElseThrow(() -> new IllegalStateException("Không tìm thấy đại diện hợp lệ trước khi kết thúc hộ"));
+                .orElse(null);
+        // Legacy households may not have representative history yet; never invent a historical representative.
+        if (current == null) {
+            return;
+        }
         if (!effectiveTo.isAfter(current.getEffectiveFrom())) {
             throw new IllegalArgumentException("Ngày kết thúc hộ không thể trước thời điểm bắt đầu vai trò đại diện");
         }
