@@ -7,6 +7,7 @@ import com.example.demo.entity.Resident;
 import com.example.demo.entity.User;
 import com.example.demo.entity.Bill;
 import com.example.demo.enums.BillStatus;
+import com.example.demo.exception.AccountBillingConflictException;
 import com.example.demo.repository.BillRepository;
 import com.example.demo.repository.ResidentRepository;
 import com.example.demo.repository.UserRepository;
@@ -98,15 +99,24 @@ public class UserService {
         return false;
     }
 
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public boolean deactivateUser(Long id) {
         Optional<User> userOptional = userRepository.findById(id);
         if (userOptional.isPresent()) {
             User user = userOptional.get();
             if (user.isActivation()) {
+                Resident resident = residentRepository.findById(user.getResidentId()).orElse(null);
+                if (resident == null) {
+                    return false;
+                }
+                requireReconciledLegacyBills(resident.getId());
+                if (billRepository.existsByRepresentativeResidentIdAtIssueAndStatus(resident.getId(), BillStatus.UNPAID)) {
+                    throw new AccountBillingConflictException("Không thể vô hiệu hóa tài khoản khi còn hóa đơn chưa thanh toán.");
+                }
+                apartmentService.deleteResident(resident);
                 user.setActivation(false);
-//                System.out.println(user);
+                user.setResidentAccessRestricted(false);
                 userRepository.save(user);
-//                System.out.println(user);
                 return true;
             }
         }
@@ -142,10 +152,11 @@ public class UserService {
                 return false;
             }
 
+            requireReconciledLegacyBills(resident.getId());
             boolean hasResidenceHistory = householdMemberRepository.existsByResidentId(resident.getId());
             boolean hasUnpaidBillsAsRepresentative = billRepository
                     .existsByRepresentativeResidentIdAtIssueAndStatus(resident.getId(), BillStatus.UNPAID);
-            if (hasResidenceHistory && hasUnpaidBillsAsRepresentative) {
+            if (hasUnpaidBillsAsRepresentative) {
                 boolean currentlyResiding = householdMemberRepository
                         .findMembershipForResidentOnDate(resident.getId(), LocalDate.now()).isPresent();
                 if (currentlyResiding) {
@@ -169,9 +180,16 @@ public class UserService {
         return false;
     }
 
+    private void requireReconciledLegacyBills(Long residentId) {
+        if (billRepository.existsUnattributedBillForResident(residentId, BillStatus.UNPAID)) {
+            throw new AccountBillingConflictException(
+                    "Cần đối soát hóa đơn chưa thanh toán chưa xác định được đại diện trước khi xóa hoặc vô hiệu hóa tài khoản.");
+        }
+    }
+
     public List<Bill> getUnpaidBillsForRestrictedUser(String username) {
         User user = userRepository.findByName(username);
-        if (user == null || !user.isResidentAccessRestricted()) {
+        if (user == null || !user.isActivation() || !user.isResidentAccessRestricted() || user.getResidentId() == null) {
             return List.of();
         }
         return billRepository.findByRepresentativeResidentIdAtIssueAndStatusOrderByDueDateAsc(
@@ -180,7 +198,7 @@ public class UserService {
 
     public boolean canRestrictedUserAccessBill(String username, Long billId) {
         User user = userRepository.findByName(username);
-        if (user == null || !user.isResidentAccessRestricted() || user.getResidentId() == null) {
+        if (user == null || !user.isActivation() || !user.isResidentAccessRestricted() || user.getResidentId() == null) {
             return false;
         }
         return billRepository.findById(billId)

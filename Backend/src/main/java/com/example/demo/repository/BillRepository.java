@@ -25,6 +25,19 @@ public interface BillRepository extends JpaRepository<Bill, Long>, JpaSpecificat
 
     boolean existsByRepresentativeResidentIdAtIssueAndStatus(Long residentId, BillStatus status);
 
+    // A related household or apartment flags a bill for review without assigning it to the resident.
+    @Query("""
+            SELECT CASE WHEN COUNT(b) > 0 THEN true ELSE false END FROM Bill b
+            WHERE b.status = :status AND b.representativeResidentIdAtIssue IS NULL AND (
+                EXISTS (SELECT 1 FROM HouseholdMember m WHERE m.resident.id = :residentId AND (
+                    m.household.id = b.householdId OR
+                    (b.householdId IS NULL AND m.household.apartment.apartmentNumber = b.apartmentNumber)))
+                OR (b.householdId IS NULL AND EXISTS (
+                    SELECT 1 FROM Resident r JOIN r.apartmentNumbers apartmentNumber
+                    WHERE r.id = :residentId AND apartmentNumber = b.apartmentNumber)))
+            """)
+    boolean existsUnattributedBillForResident(@Param("residentId") Long residentId, @Param("status") BillStatus status);
+
     List<Bill> findByRepresentativeResidentIdAtIssueAndStatusOrderByDueDateAsc(
             Long residentId, BillStatus status);
     

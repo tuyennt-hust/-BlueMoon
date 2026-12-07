@@ -56,6 +56,14 @@ public interface HouseholdMemberRepository extends JpaRepository<HouseholdMember
                                      @Param("startDate") LocalDate startDate,
                                      @Param("endDate") LocalDate endDate);
 
+    @Query("SELECT COUNT(m) FROM HouseholdMember m WHERE m.resident.id = :residentId " +
+           "AND m.id NOT IN (:previousId, :cancelledId) " +
+           "AND (m.endDate IS NULL OR m.endDate >= :restoreFrom)")
+    long countOverlappingMembershipsOnRestore(@Param("residentId") Long residentId,
+                                               @Param("previousId") Long previousId,
+                                               @Param("cancelledId") Long cancelledId,
+                                               @Param("restoreFrom") LocalDate restoreFrom);
+
     @Query("SELECT m FROM HouseholdMember m " +
            "WHERE m.household.id = :householdId " +
            "AND m.householdRole = :householdRole " +

@@ -333,6 +333,11 @@ public class HouseholdService {
             throw new IllegalStateException(
                     "Không thể hủy lịch chuyển căn vì căn hộ nguồn đã có hộ khác trong khoảng thời gian cần khôi phục");
         }
+        if (previousMembership != null && householdMemberRepository.countOverlappingMembershipsOnRestore(
+                resident.getId(), previousMembership.getId(), cancelledMembershipId, member.getStartDate()) > 0) {
+            throw new IllegalStateException(
+                    "Không thể hủy lịch chuyển căn vì cư dân đã có lần cư trú khác trong khoảng thời gian cần khôi phục");
+        }
 
         householdMemberRepository.delete(member);
         if (previousMembership != null) {

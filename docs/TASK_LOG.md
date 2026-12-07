@@ -58,6 +58,8 @@ TV5 phê duyệt BD-01 đến BD-04 ngày 06/12/2026. Các owner liên quan còn
 | 2026-12-05 | TV2 — rà mô hình nghiệp vụ ERD và báo cáo phê duyệt | TV2 ghi nhận đã trao đổi với TV1, TV3, TV4 và TV5 về mô hình hộ, cư dân, lịch sử cư trú và nguyên tắc liên kết hóa đơn. TV2 cập nhật `docs/ERD.md` làm cơ sở lập kế hoạch triển khai. Xác nhận độc lập của các owner còn chờ đối chiếu. TV2 chưa xác minh schema MySQL, migration, API contract hoặc runtime, chưa sửa mã nguồn và chưa chạy build/test. |
 | 2026-12-06 | PR-02-FIX, xử lý xung đột nhật ký | TV5 xử lý hai vùng trong `docs/TASK_LOG.md` ở worktree riêng và ghi BD-01 đến BD-04 đã được TV5 phê duyệt. Kiểm tra Git gồm trạng thái index, marker, đối chiếu staged diff với `HEAD` và `MERGE_HEAD`, `git diff --check` và `git diff --cached --check`. Chờ TV5 duyệt bản xử lý và owner xác nhận thiết kế. Build và runtime không chạy trong lượt này. |
 
+| 2026-12-07 | PR-03-FINAL-FIX, TV5 | TV5 bổ sung bản sửa trên `5373f60` cho hủy lịch chuyển căn, đối soát hóa đơn chưa có đại diện trước khi ngừng tài khoản và quyền admin tại `mark-paid`. Sửa HouseholdService, UserService, repository, API quản trị và chuỗi bảo mật của các luồng này. Chạy `mvn clean package` với Java 17, Maven 3.9.9 và MySQL thử cô lập. Suite 27/27, gồm 10 ca tích hợp mới. API contract vẫn DRAFT, chờ TV1/TV3 xác nhận bản sửa. Tích hợp thanh toán thực tế tiếp tục thuộc TV4. [PR #3](https://github.com/tuyennt-hust/-BlueMoon/pull/3) |
+
 ## Cách cập nhật
 
 Mỗi mục mới ghi ngày, mã công việc, chủ trì, thay đổi chính, trạng thái, quyết định/điểm chờ, lệnh kiểm tra đã chạy và PR nếu có. Các thay đổi lớn về kiến trúc, dependency hoặc xóa chức năng cần có kế hoạch được đồng ý trước. Khi bối cảnh thay đổi, cập nhật [PROJECT_CONTEXT.md](PROJECT_CONTEXT.md).

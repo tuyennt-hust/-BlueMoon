@@ -79,9 +79,15 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
 
         String grantedRole = normalizeRole(account.getRole());
         if (account.isResidentAccessRestricted()) {
+            if (account.getResidentId() == null) {
+                SecurityContextHolder.clearContext();
+                response.sendError(HttpServletResponse.SC_UNAUTHORIZED, "Restricted account has no resident record");
+                return false;
+            }
             boolean hasOutstandingBill = billRepository.existsByRepresentativeResidentIdAtIssueAndStatus(
                     account.getResidentId(), BillStatus.UNPAID);
-            if (!hasOutstandingBill) {
+            if (!hasOutstandingBill && !billRepository.existsUnattributedBillForResident(
+                    account.getResidentId(), BillStatus.UNPAID)) {
                 account.setResidentAccessRestricted(false);
                 account.setActivation(false);
                 userRepository.save(account);
