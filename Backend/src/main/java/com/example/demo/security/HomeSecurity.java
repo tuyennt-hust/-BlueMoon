@@ -3,6 +3,7 @@ package com.example.demo.security;
 import java.util.List;
 
 import org.springframework.context.annotation.Bean;
+import org.springframework.http.HttpMethod;
 import org.springframework.web.cors.CorsConfiguration;
 import org.springframework.web.cors.CorsConfigurationSource;
 import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
@@ -28,6 +29,8 @@ public class HomeSecurity {
             .authorizeHttpRequests(auth -> auth
                 .requestMatchers("/api/auth/**", "/user/**").permitAll()
                 .requestMatchers("/api/admin/**").hasAuthority("ROLE_ADMIN")
+                .requestMatchers(HttpMethod.POST, "/api/bills/{id}/mark-paid")
+                    .hasAuthority("ROLE_ADMIN")
                 .requestMatchers("/api/parking-rentals/**").permitAll()
                     .requestMatchers("/api/contribution-types/**").permitAll()
                     .requestMatchers("/api/contribution-types/admin/**").hasAuthority("ROLE_ADMIN")

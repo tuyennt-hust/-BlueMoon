@@ -23,6 +23,12 @@ public class Bill {
     @Column(name = "apartment_number", nullable = false)
     private String apartmentNumber;
 
+    @Column(name = "household_id")
+    private Long householdId;
+
+    @Column(name = "representative_resident_id_at_issue")
+    private Long representativeResidentIdAtIssue;
+
     @Column(name = "bill_type", nullable = false)
     @Enumerated(EnumType.STRING)
     private BillType billType;
