@@ -4,7 +4,7 @@
 
 Giai đoạn hoàn thiện các luồng nghiệp vụ chính. Baseline chạy local ngày 04/12/2026 tại `cc5b9e3` và được ghi trong [báo cáo INT-02B](BASELINE_TEST_REPORT.md). Các ca kiểm thử còn lại được theo dõi theo [kế hoạch kiểm thử](TEST_PLAN.md). [API contract](API_CONTRACT.md) và [ERD](ERD.md) còn DRAFT, chờ các thành viên phụ trách duyệt.
 
-TV2 đã rà mã tĩnh và đề xuất mô hình căn hộ, cư dân, hộ gia đình, lịch sử cư trú và liên kết hóa đơn trong [nhật ký quyết định](../TV2_DECISIONS.md) và [kế hoạch TV2](../TV2_PLAN.md). TV2 báo ngày 05/12/2026 rằng TV1, TV3, TV4 và TV5 đã duyệt mô hình. Chưa có xác nhận độc lập của các owner trong [PR #2](https://github.com/tuyennt-hust/-BlueMoon/pull/2) tại thời điểm xử lý. ERD nghiệp vụ vẫn chờ xác nhận chính thức. Schema vật lý, migration và API contract đang DRAFT. Phê duyệt nghiệp vụ của TV5 dưới đây có phạm vi riêng.
+TV2 đã rà mã tĩnh và đề xuất mô hình căn hộ, cư dân, hộ gia đình, lịch sử cư trú và liên kết hóa đơn trong [nhật ký quyết định](members/tv2/DECISIONS.md) và [kế hoạch TV2](members/tv2/PLAN.md). TV2 báo ngày 05/12/2026 rằng TV1, TV3, TV4 và TV5 đã duyệt mô hình. Chưa có xác nhận độc lập của các owner trong [PR #2](https://github.com/tuyennt-hust/-BlueMoon/pull/2) tại thời điểm xử lý. ERD nghiệp vụ vẫn chờ xác nhận chính thức. Schema vật lý, migration và API contract đang DRAFT. Phê duyệt nghiệp vụ của TV5 dưới đây có phạm vi riêng.
 
 ## Quyết định ghi nhận tại INT-02C.1
 
