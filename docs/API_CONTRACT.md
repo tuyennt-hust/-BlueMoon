@@ -31,6 +31,24 @@ Rà thêm khi tích hợp các luồng cũ gồm `GET /admin/home`, `GET/POST /a
 | Thanh toán cư dân | `POST /api/payments/process` nằm ở handler chưa nối từ modal. Matcher `/api/webhook/sepay` xuất hiện ở security | TV4, TV3, TV1, TV5 |
 | Navbar và thông báo theo lô | `/api/notifications/check`, `/api/notifications/mark-as-read`, `/api/notifications/mark-as-read/{id}`, `/api/notifications/delete/{id}`, `POST /api/admin/users/batch/notify` | TV5, TV1, TV2 |
 
+## Thanh toán — quy ước nhóm đã chốt Giai đoạn 2
+
+Phần này ghi quyết định nhóm cung cấp ngày 2026-12-07. Contract tổng thể vẫn là **DRAFT** vì các module khác và payload/response chi tiết chưa được duyệt.
+
+| Method / URL | Auth | Hợp đồng nghiệp vụ |
+|---|---|---|
+| `POST /api/webhook/sepay` | JWT không bắt buộc; bắt buộc `Authorization: Apikey <API_KEY>` | SePay webhook. API key lấy từ `SEPAY_WEBHOOK_API_KEY`, mapping cấu hình `sepay.webhook-api-key`. Xác thực tại code webhook; URL đã có `permitAll()` trong `HomeSecurity`. Giao dịch lặp theo unique `(provider, provider_transaction_id)` không được ghi nhận/cập nhật bill/gửi thông báo lần hai. |
+| `POST /api/payments/bills/{billId}/checkout` | User đăng nhập, quyền theo bill/căn hộ phía backend | Tạo giao dịch `PENDING`, trả thông tin bill, reference và QR. Reference tái sử dụng nguyên `Bill.paymentReferenceCode` dạng `RF` + ID bill + `yyyyMMddHHmmss`; không tự sinh mã khác. |
+| `GET /api/payments/transactions/{id}` | User thuộc phạm vi bill hoặc admin | Poll trạng thái giao dịch; response không tiết lộ giao dịch của hộ khác. |
+| `GET /api/payments/history` | User theo phạm vi trách nhiệm hoặc admin | Lịch sử hỗ trợ lọc kỳ/khoảng thời gian và phân trang. Admin xem tất cả; chủ hộ hiện tại xem phạm vi trách nhiệm; chủ hộ cũ xem/trả công nợ cũ thuộc mình; thành viên thường không mặc định xem toàn bộ lịch sử hộ. Backend tự suy ra phạm vi, không tin số căn hộ client gửi. |
+| `GET /api/admin/payments/statistics` | `ROLE_ADMIN` | Mặc định tháng hiện tại; cho phép kỳ/khoảng thời gian/toàn bộ. Trả tổng phải thu (trừ bill hủy), đã thu (`SUCCESS` của `CASH` + `SEPAY`), còn phải thu và tỷ lệ thu. Tách thống kê theo kỳ bill với dòng tiền theo thời điểm giao dịch. |
+
+`payment_transactions` dùng các trường `id`, `bill_id`, `provider` (`SEPAY`/`CASH`), `provider_transaction_id`, `amount` (`BIGINT`/Java `Long`), `status` (`PENDING`/`SUCCESS`/`FAILED`), `transaction_time`, `created_at`; `UNIQUE(provider, provider_transaction_id)`. Bill hiện có `Double amount`, nên đối soát tạm thời theo số VND nguyên (`Math.round`) cho tới khi TV3 xác nhận chuẩn hóa.
+
+Payload webhook chi tiết cần được đối chiếu với cấu hình SePay đang dùng. Tối thiểu backend phải trích được ID giao dịch nhà cung cấp, nội dung chuyển khoản, số tiền, loại giao dịch và thời điểm; chỉ giao dịch tiền vào có reference khớp và số tiền khớp mới được gạch nợ. Việc xác nhận thủ công cần ghi `provider=CASH`; TV3 phối hợp bổ sung phương thức thanh toán vào luồng `confirmPayment`.
+
+**Điều kiện triển khai quyền cư dân:** entity hiện tại chưa biểu diễn chủ hộ/thành viên hoặc lịch sử cư trú. Các API checkout, lịch sử và poll từ tài khoản cư dân cần trả `409 Conflict` cho tới khi TV2 cung cấp dữ liệu quyền đã duyệt. Không lọc quyền chỉ bằng số căn hộ do client gửi. Chủ hộ cũ và thành viên thường chưa thể phân biệt bằng schema hiện có.
+
 ## Quyết định chờ duyệt
 
 - **TV1–2.** Role ở JWT và DB, quyền theo căn hộ, quyền quản trị, vòng đời phiên, trường hồ sơ được phép trả/sửa và cách biểu diễn các ID.

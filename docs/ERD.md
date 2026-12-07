@@ -13,6 +13,27 @@
 | `ApartmentFeeUnit` / `apartment_fee_units` | `id` | Bộ đơn giá được service đọc khi tính một số khoản phí |
 | `Notification`, `ManualNotification` | ID bản ghi và dữ liệu người nhận | Thông báo từng cư dân và bản ghi đợt gửi tay. Kiểm tra quan hệ người nhận khi chốt sơ đồ |
 
+## Thanh toán — quy ước đã thống nhất Giai đoạn 2
+
+Phần thanh toán dưới đây được TV4 đề xuất theo quy ước nhóm cung cấp ngày 2026-12-07. Tiêu đề ERD tổng thể vẫn là **DRAFT** vì các phần user–resident, hộ gia đình, khoản thu và migration chưa được chốt.
+
+| Bảng | Cột | Kiểu đề xuất | Quy tắc |
+|---|---|---|---|
+| `payment_transactions` | `id` | `BIGINT` identity | Khóa chính |
+|  | `bill_id` | `BIGINT` not null | FK tới `bills.id` |
+|  | `provider` | `VARCHAR` / enum | `SEPAY` hoặc `CASH` |
+|  | `provider_transaction_id` | `VARCHAR` nullable cho CASH | ID giao dịch bên cung cấp; unique cùng `provider` |
+|  | `amount` | `BIGINT` | VND nguyên, Java `Long`; `Bill.amount` hiện còn là `Double`, cần TV3 xác nhận/chuyển đổi |
+|  | `status` | `VARCHAR` / enum | `PENDING`, `SUCCESS`, `FAILED` |
+|  | `transaction_time` | `LocalDateTime` / `DATETIME` | Chốt múi giờ khi triển khai |
+|  | `created_at` | `LocalDateTime` / `DATETIME` | Thời điểm ghi nhận nội bộ |
+
+Ràng buộc chống trùng: `UNIQUE(provider, provider_transaction_id)`. Webhook lặp phải được nhận diện trong transaction và không cập nhật bill hoặc gửi thông báo lần hai. Bảng giao dịch liên kết tới Bill; không thay thế `Bill.paymentReferenceCode` hiện tại (TV3 tạo `RF` + bill ID + timestamp). Dữ liệu cư trú hiện không lưu lịch sử chủ hộ, vì vậy quy tắc cho chủ hộ cũ cần mô hình dữ liệu lịch sử từ TV2 trước khi triển khai đầy đủ.
+
+Kiểm tra entity hiện có cho thấy `Resident` chỉ có tập `apartmentNumbers` và role `ADMIN`/`RESIDENT`; chưa có cờ chủ hộ, thành viên hộ hoặc lịch sử cư trú. Do đó không thể phân quyền chính xác theo chủ hộ hiện tại/cũ chỉ từ schema hiện có. Cần TV2 bổ sung/duyệt mô hình này trước khi bật các API cư dân; không được suy quyền từ số căn hộ do client gửi.
+
+Thống kê đã chốt theo công thức: tổng phải thu là tổng bill hợp lệ, bỏ bill hủy; đã thu là tổng giao dịch `SUCCESS` của `CASH` và `SEPAY`; còn phải thu bằng tổng phải thu trừ đã thu; tỷ lệ thu bằng đã thu / tổng phải thu × 100%. Cần phân biệt kỳ hóa đơn với thời điểm dòng tiền. Hiện `BillStatus` chưa có trạng thái hủy, nên phần nhận diện bill hợp lệ còn chờ TV3.
+
 ```mermaid
 flowchart LR
     U["User"] -->|"residentId tới Resident.id"| R["Resident"]
