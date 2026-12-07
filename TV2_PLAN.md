@@ -1,7 +1,7 @@
 # BlueMoon — Tổng quan dự án và kế hoạch TV2
 
 **Thành viên:** TV2 (Vũ)
-**Nhánh làm việc hiện tại:** `feature/tv2-resident`
+**Nhánh làm việc hiện tại:** `feat/tv2/resident-history`
 **Phạm vi:** Căn hộ, cư dân và ERD
 **Trạng thái ERD:** Mô hình nghiệp vụ đã được nhóm duyệt theo xác nhận của TV2 ngày 2026-12-05; schema vật lý, migration và API vẫn cần rà soát theo owner.
 
@@ -69,25 +69,36 @@ Kiểm tra bảng đầy đủ trong [`docs/FILE_OWNERSHIP.md`](docs/FILE_OWNERS
 |---:|---|---|---|
 | 1 | Rà luồng căn hộ và cư dân đang có | Đã lập đối chiếu tĩnh luồng hiện tại với mô hình đích | Hoàn thành phân tích; chưa kiểm tra runtime |
 | 2 | Chốt mô hình nghiệp vụ ERD | Mô hình hộ, cư dân, lịch sử cư trú và nguyên tắc hóa đơn đã được nhóm duyệt | Ghi tại `docs/ERD.md`; API và schema vật lý còn theo owner |
-| 3 | Lập kế hoạch thay đổi theo file và phụ thuộc | Xác định file OWNER/SHARED, consumer và thứ tự triển khai | Bước tiếp theo; rà `docs/FILE_OWNERSHIP.md` và code liên quan |
+| 3 | Lập kế hoạch thay đổi theo file và phụ thuộc | Xác định file OWNER/SHARED, consumer và thứ tự triển khai | Đã rà quyền và luồng liên quan; chưa động vào file SHARED |
 | 4 | Phối hợp API và lưu hóa đơn theo hộ/thời kỳ | Giữ hành vi hóa đơn, thanh toán và quyền truy cập tương thích | TV2–TV3–TV4, phối hợp TV1/TV5; chưa sửa module người khác |
 | 5 | Chọn cách chuyển dữ liệu hiện có | Bảo toàn liên kết căn hộ/cư dân/hóa đơn trước khi thay cấu trúc | Lập cùng TV5 và owner database; chưa chạy migration |
-| 6 | Triển khai từng thay đổi nhỏ trong module TV2 | Mỗi thay đổi có file, tiêu chí hoàn tất và kiểm tra phù hợp | File SHARED cần đồng ý phối hợp trước khi sửa |
-| 7 | Kiểm tra luồng căn hộ/cư dân bằng dữ liệu giả | Ghi kết quả thêm/sửa/lọc căn hộ, liên kết hộ và lịch sử chuyển căn | Theo `docs/TEST_PLAN.md`, cần môi trường phù hợp |
+| 6 | Triển khai từng thay đổi nhỏ trong module TV2 | Entity hộ, thành viên hộ, yêu cầu đổi đại diện, repository/service/controller, DTO và API trạng thái cư trú | Đang làm trên nhánh riêng; chưa build/test; API contract chính thức do TV5 cập nhật |
+| 7 | Kiểm tra luồng căn hộ/cư dân bằng dữ liệu giả | Ghi kết quả thêm/sửa/lọc căn hộ, liên kết hộ và lịch sử chuyển căn | Chưa thực hiện; cần JDK 17/Maven và DB local sẵn sàng, chạy khi TV2 yêu cầu kiểm chứng |
 
 ## 6. Các vấn đề cần thống nhất trước khi triển khai
 
 Mô hình nghiệp vụ đã được duyệt; các điểm dưới đây là bước phối hợp kỹ thuật trước khi triển khai, không phải yêu cầu duyệt lại mô hình:
 
-1. TV1 xác nhận cách đảm bảo liên kết `User–Resident` và xử lý tài khoản khi cư dân rời hộ.
-2. TV3/TV4/TV5 xác định fields và API cần thiết để giữ hóa đơn/thanh toán gắn với đúng hộ và đại diện tại thời điểm phát hành.
+1. TV1 xác nhận cách đảm bảo liên kết `User–Resident` và cách luồng khóa/xóa tài khoản chuyển sang kết thúc lịch sử cư trú thay vì xóa liên kết lịch sử.
+2. TV3/TV4/TV5 xác định cách hóa đơn và nhắc hạn dựa trên hộ/đại diện theo thời kỳ; hiện nhắc hạn dùng danh sách cư dân hiện tại của căn hộ.
 3. TV5 cùng TV2 rà khóa ngoại, index, validation và phương án chuyển dữ liệu hiện tại.
 4. TV3 xác nhận nhánh phí `RENT` và ảnh hưởng phí khi tạm vắng trước khi thay đổi logic phát sinh phí.
-5. Các thành viên thống nhất thứ tự PR và cách tích hợp nếu có thay đổi vào file `SHARED`.
+5. TV1/TV3 rà luồng cập nhật cư dân: `AdminListUserController` gọi cập nhật căn hộ, sau đó `UserService.updateUser` cũng gỡ/thêm liên kết và có thể chạy lại logic tạo hóa đơn đầu vào căn hộ. Chưa thay đổi vì đây là vùng `SHARED` và ảnh hưởng phí.
+6. TV3 xác nhận luồng tạo hộ/thành viên mới có gọi cơ chế sinh phí hiện tại trong `ApartmentService` hay tách riêng việc sinh phí theo kỳ. Hiện API hộ mới không gọi cơ chế này.
+7. Các thành viên thống nhất thứ tự PR và cách tích hợp nếu có thay đổi vào file `SHARED`.
+
+### Quan sát tích hợp từ mã (đọc tĩnh, chưa chạy)
+
+- `ApartmentService.updateResident` tạo một số hóa đơn khi căn hộ từ chưa có cư dân sang có cư dân. Các route hộ mới hiện không gọi phương thức này.
+- `AdminListUserController` có đường cập nhật cư dân gọi đồng bộ căn hộ trước, rồi tiếp tục gọi `UserService.updateUser`; hai luồng cùng sửa liên kết cư dân/căn hộ và có thể lặp tác dụng phụ tạo phí.
+- `AdminListUserController` có thao tác khóa/xóa tài khoản gỡ cư dân khỏi căn hộ; luồng xóa còn gọi xóa hồ sơ cư dân. Điều này cần đổi sang kết thúc cư trú có lịch sử, sau khi TV1 và TV2 thống nhất vòng đời tài khoản.
+- `BillService.sendPaymentReminders` tra cư dân đang liên kết với căn hộ hiện tại và gửi nhắc hạn cho họ. Theo quyết định về hóa đơn lịch sử, đây có thể gửi thông tin hóa đơn cũ cho cư dân đến sau; cần TV1, TV3 và TV4 rà quyền/người nhận.
+
+Các điểm trên là khoảng cách giữa luồng legacy và mô hình mới, không phải bằng chứng runtime. Chưa sửa vì các file điều phối liên quan là `SHARED` của TV1, TV2, TV3 hoặc TV4.
 
 ## 7. Kiểm tra môi trường hiện tại
 
-Lần kiểm tra trước cho thấy nhánh `minhvu/resident` sạch; trạng thái hiện tại hiển thị nhánh `feature/tv2-resident`. Máy có JDK 17 tại `C:\Program Files\Eclipse Adoptium\jdk-17.0.18.8-hotspot\`, nhưng Java mặc định của terminal là 25.0.2; cần đặt `JAVA_HOME` trỏ tới JDK 17 trước khi chạy backend. Có Node 26.13.1 và npm 11.20.0; PowerShell cần gọi `npm.cmd` do chính sách chặn `npm.ps1`. Docker chưa được tìm thấy trong PATH. Chưa có các file cấu hình local `mysql/.env`, `Backend/.env.local`, `FrontEnd/.env`.
+Lần kiểm tra môi trường trước cho thấy máy có JDK 17 tại `C:\Program Files\Eclipse Adoptium\jdk-17.0.18.8-hotspot\`, nhưng Java mặc định của terminal là 25.0.2; cần đặt `JAVA_HOME` trỏ tới JDK 17 trước khi chạy backend. Có Node 26.13.1 và npm 11.20.0; PowerShell cần gọi `npm.cmd` do chính sách chặn `npm.ps1`. Docker chưa được tìm thấy trong PATH. Chưa có các file cấu hình local `mysql/.env`, `Backend/.env.local`, `FrontEnd/.env`. Nhánh hiện tại được xác nhận là `feat/tv2/resident-history`.
 
 Đây là kiểm tra sự hiện diện/phiên bản công cụ, chưa phải kết quả chạy ứng dụng. Xem các bước khởi động và cấu hình trong [`LOCAL_SETUP.md`](LOCAL_SETUP.md); dùng dữ liệu thử riêng và không dùng database chứa dữ liệu cần giữ.
 

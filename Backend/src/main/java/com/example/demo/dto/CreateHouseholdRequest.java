@@ -1,0 +1,13 @@
+package com.example.demo.dto;
+
+import com.example.demo.enums.ResidenceType;
+import jakarta.validation.constraints.NotNull;
+
+import java.time.LocalDate;
+
+public record CreateHouseholdRequest(
+        @NotNull Long apartmentId,
+        @NotNull Long headResidentId,
+        @NotNull LocalDate startDate,
+        @NotNull ResidenceType residenceType) {
+}

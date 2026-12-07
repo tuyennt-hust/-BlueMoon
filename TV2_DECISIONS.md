@@ -1,8 +1,8 @@
 # Nhật ký quyết định và thống nhất — TV2
 
 **Thành viên:** TV2 (Vũ)
-**Nhánh hiện tại:** `feature/tv2-resident`
-**Cập nhật lần cuối:** 2026-12-05
+**Nhánh hiện tại:** `feat/tv2/resident-history`
+**Cập nhật lần cuối:** 2026-12-06
 
 Tài liệu này ghi lại những gì TV2 và trợ lý đã thống nhất, các quyết định nghiệp vụ do TV2 đưa ra, cùng các lưu ý phối hợp. Theo xác nhận của TV2 ngày 2026-12-05, TV1, TV3, TV4 và TV5 đã duyệt mô hình nghiệp vụ được phản ánh trong [`docs/ERD.md`](docs/ERD.md). Các trạng thái “cần rà soát” ghi trong bảng quyết định bên dưới phản ánh thời điểm lập câu hỏi; xác nhận nhóm này thay thế trạng thái chờ duyệt nghiệp vụ. Chi tiết API, schema/migration và cách triển khai theo từng module vẫn phải phối hợp với owner tương ứng.
 
@@ -231,3 +231,19 @@ Khi có quyết định mới, bổ sung mã, nội dung và ngày; trạng thá
 - [ERD — mô hình nghiệp vụ nhóm đã duyệt](docs/ERD.md)
 - [API contract](docs/API_CONTRACT.md)
 - [Yêu cầu hệ thống](docs/REQUIREMENTS.md)
+
+## 9. Quyết định triển khai API hộ gia đình (2026-12-06)
+
+TV2 xác nhận các lựa chọn triển khai sau, sau khi TV1 và TV5 duyệt route, payload và quyền cho API hộ gia đình:
+
+| Mã | Quyết định | Ảnh hưởng tới | Trạng thái |
+|---|---|---|---|
+| API-01 | Mỗi hộ chỉ có một yêu cầu đổi đại diện đang chờ; yêu cầu trùng trả HTTP 409. | Thành viên hộ; TV1 (tài khoản/quyền); TV5 (contract và kiểm thử). | TV2 đã chọn; cần TV5 ghi vào contract. |
+| API-02 | Khi admin duyệt hoặc từ chối, lưu tên tài khoản admin và ngày xử lý; không tạo quan hệ tới bảng User. | TV1 (danh tính tài khoản); TV5 (schema/contract). | TV2 đã chọn; TV1 rà nguồn Principal, TV5 ghi vào contract. |
+| API-03 | Kết thúc cư trú dùng `PUT /api/admin/household-members/{memberId}/end`, phù hợp CORS hiện tại; không đổi CORS. | TV1 (security/CORS); TV5 (contract và consumer). | TV2 đã chọn; cần TV5 ghi vào contract. |
+| API-04 | Admin cập nhật `residenceType` và `presenceStatus` qua `PUT /api/admin/household-members/{memberId}/status`; chỉ cho lần cư trú hiện hành. | TV1 (quyền admin); TV5 (contract và kiểm thử). | TV2 đã đồng ý và đã thêm endpoint; cần TV1/TV5 rà route, payload, quyền và TV5 ghi vào contract. |
+| M-01 | Lưu vai trò chủ hộ hiện tại trên thành viên; không lưu lịch sử riêng các lần đổi vai trò. Yêu cầu đổi chủ hộ và snapshot đại diện hóa đơn vẫn được lưu. | TV1 (quyền xem hóa đơn); TV3/TV4 (hóa đơn/thanh toán lịch sử); TV5 (ERD/API). | TV2 đã đồng ý phương án đơn giản cho project môn học. |
+
+TV1 và TV5 đã duyệt route/payload/quyền của bộ endpoint hộ gia đình ban đầu. Endpoint cập nhật trạng thái cư trú được TV2 bổ sung sau đó theo lựa chọn ngày 2026-12-06 và đang chờ TV1/TV5 rà soát. Bộ API gồm: admin tạo hộ, xem lịch sử hộ/cư trú, thêm thành viên, cập nhật trạng thái cư trú, kết thúc cư trú, hủy lịch cư trú tương lai, quản lý yêu cầu đổi đại diện; cư dân đã đăng nhập gửi yêu cầu đổi đại diện của hộ mình.
+
+Lựa chọn của TV2 không thay thế trách nhiệm của TV5 cập nhật `docs/API_CONTRACT.md` và phối hợp kiểm thử tích hợp. `docs/API_CONTRACT.md` vẫn theo trạng thái do TV5 quản lý.

@@ -1,6 +1,6 @@
 # ERD BlueMoon
 
-**Trạng thái mô hình nghiệp vụ: Đã được nhóm duyệt để triển khai.** Theo xác nhận của TV2 ngày 2026-12-05, TV1, TV3, TV4 và TV5 đã duyệt các quyết định nghiệp vụ liên quan đến căn hộ, cư dân, hộ gia đình, lịch sử cư trú và liên kết hóa đơn được ghi dưới đây. Tài liệu này ghi nhận quyết định nhóm; chưa xác minh schema MySQL đang chạy, chưa đánh giá migration và chưa thay đổi mã nguồn. API contract tiếp tục được quản lý riêng tại [API_CONTRACT.md](API_CONTRACT.md).
+**Trạng thái mô hình nghiệp vụ: Đã được nhóm duyệt để triển khai.** Theo xác nhận của TV2 ngày 2026-12-05, TV1, TV3, TV4 và TV5 đã duyệt các quyết định nghiệp vụ liên quan đến căn hộ, cư dân, hộ gia đình, lịch sử cư trú và liên kết hóa đơn được ghi dưới đây. Các entity hộ gia đình đã có mã JPA ban đầu; chưa xác minh schema MySQL đang chạy, chưa đánh giá migration và chưa chạy build. API contract tiếp tục được quản lý riêng tại [API_CONTRACT.md](API_CONTRACT.md) bởi TV5.
 
 ## Mô hình nghiệp vụ đã thống nhất
 
@@ -9,6 +9,8 @@ erDiagram
     APARTMENT ||--o{ HOUSEHOLD : "các giai đoạn hộ"
     HOUSEHOLD ||--|{ HOUSEHOLD_MEMBER : "thành viên theo thời gian"
     RESIDENT ||--o{ HOUSEHOLD_MEMBER : "lịch sử tham gia hộ"
+    HOUSEHOLD ||--o{ HOUSEHOLD_HEAD_CHANGE_REQUEST : "yêu cầu đổi đại diện"
+    RESIDENT ||--o{ HOUSEHOLD_HEAD_CHANGE_REQUEST : "người yêu cầu"
     USER ||--o| RESIDENT : "tài khoản cư dân"
     HOUSEHOLD ||--o{ BILL : "hóa đơn phát sinh trong kỳ hộ"
     RESIDENT o|--o{ BILL : "đại diện tại thời điểm phát hành"
@@ -23,7 +25,8 @@ erDiagram
 | `Resident` | `id`, hồ sơ cư dân | Một cư dân có tối đa một lần cư trú đang hiệu lực tại một thời điểm. Tài khoản cư dân đăng ký và xác minh OTP trước khi admin liên kết. |
 | `User` | `id`, liên kết tới `Resident` | Mô hình nghiệp vụ thống nhất mỗi tài khoản cư dân gắn với một hồ sơ cư dân; ràng buộc DB và chi tiết xác thực thuộc phần TV1 cần kiểm tra khi triển khai. |
 | `Household` | `id`, `apartmentId`, `startDate`, `endDate` | Một căn hộ có tối đa một hộ đang hoạt động tại một thời điểm. Mỗi giai đoạn hộ gắn với một căn hộ. Khi hộ chuyển căn, tạo hồ sơ hộ mới và giữ hồ sơ cũ. Trạng thái hoạt động được suy ra từ ngày hiệu lực; không cần trường trạng thái riêng. |
-| `HouseholdMember` | `id`, `householdId`, `residentId`, `startDate`, `endDate`, `residenceType`, `presenceStatus`, `householdRole` | Lưu lịch sử thành viên. `householdRole` là `HEAD` hoặc `MEMBER`; loại cư trú tách khỏi tình trạng hiện diện. Ngày bắt đầu/kết thúc chỉ lưu ngày. Một cư dân không có hai liên kết hộ đang hiệu lực cùng lúc. |
+| `HouseholdMember` | `id`, `householdId`, `residentId`, `startDate`, `endDate`, `residenceType`, `presenceStatus`, `householdRole` | Lưu lịch sử thành viên. `householdRole` là vai trò hiện tại trên bản ghi; không lưu riêng lịch sử đổi chủ hộ. Loại cư trú tách khỏi tình trạng hiện diện. Ngày bắt đầu/kết thúc chỉ lưu ngày. Một cư dân không có hai liên kết hộ đang hiệu lực cùng lúc. |
+| `HouseholdHeadChangeRequest` | `id`, `householdId`, `requestedByResidentId`, `status`, `requestedDate`, `reviewedDate`, `reviewedByUsername` | Lưu yêu cầu đổi đại diện và thông tin truy vết người/ngày xử lý. Mỗi hộ tối đa một yêu cầu `PENDING`; admin duyệt hoặc từ chối. |
 | `Bill` | `id`, `householdId`, `representativeResidentId` (snapshot), `apartmentNumber` (snapshot), dữ liệu hóa đơn hiện có | Gắn hóa đơn với hộ và đại diện tại thời điểm phát hành để bảo toàn lịch sử. Chỉ đại diện của kỳ đó xem/thanh toán; đại diện cũ giữ quyền với hóa đơn chưa thanh toán đến khi hoàn tất, rồi quyền xem kết thúc. Không chuyển hóa đơn cũ sang hộ mới. |
 | `PaymentTransaction` | Tham chiếu hóa đơn và dữ liệu giao dịch theo module thanh toán | Lưu lịch sử giao dịch; chi tiết khóa, trạng thái và chống trùng do TV4 xác nhận khi cập nhật mô hình vật lý/API. |
 
@@ -31,6 +34,7 @@ erDiagram
 
 - Một hộ có một chủ hộ/đại diện đang hoạt động; chủ hộ là một vai trò trong hộ, không phải role đăng nhập. Mỗi hộ đang có cư dân có đúng một đại diện.
 - Khi chủ hộ muốn chuyển vai trò, chủ hộ gửi yêu cầu và admin duyệt; thay đổi có hiệu lực khi duyệt. Nếu chủ hộ chuyển đi, cần admin duyệt việc đổi chủ hộ.
+- Hệ thống giữ vai trò chủ hộ hiện tại trên bản ghi thành viên, không lưu riêng lịch sử mỗi lần đổi vai trò. Yêu cầu đổi chủ hộ và snapshot đại diện trên hóa đơn vẫn được lưu để phục vụ luồng duyệt và hóa đơn theo kỳ.
 - Thành viên mới tự đăng ký, xác minh OTP; admin liên kết thành viên vào hộ. Thành viên tự chuyển vào căn hộ đang có hộ thì tham gia hộ hiện hữu. Nếu căn hộ trống hoặc chỉ còn hồ sơ hộ đã kết thúc, tạo hộ mới.
 - Khi cả hộ chuyển đi, tạo hộ mới ở căn hộ đích; hồ sơ cũ được giữ. Khi một thành viên chuyển riêng, chỉ kết thúc lịch sử thành viên đó nếu các thành viên khác vẫn ở lại.
 - Hộ bắt đầu vào ngày cư trú hiệu lực của thành viên đầu tiên. Khi thành viên cuối cùng rời đi, ngày kết thúc hộ bằng ngày kết thúc cư trú của người đó. Ngày bắt đầu không được sau ngày kết thúc; khoảng thời gian thành viên phải nằm trong khoảng thời gian hộ.
@@ -50,8 +54,10 @@ erDiagram
 | Thành phần hiện tại | Quan sát | Khoảng cách với mô hình đã duyệt |
 |---|---|---|
 | `User` / `users` | Có `id`, `residentId`; liên kết cư dân hiện được thể hiện logic. | Cần TV1 xác minh khóa ngoại, uniqueness và luồng OTP/liên kết admin. |
-| `Resident` / `residents` | Có `apartmentNumbers`, lưu qua `resident_apartment_numbers`. | Chưa có lịch sử cư trú theo ngày và hồ sơ thành viên hộ. |
-| `Apartment` / `apartments` | Có `id`, `apartmentNumber`; `residentIds`/`billIds` qua collection tables. | Cần chuyển dần liên kết hai phía sang hộ và lịch sử thành viên; xác định cách tương thích dữ liệu hiện có. |
+| `Resident` / `residents` | Có `apartmentNumbers`, lưu qua `resident_apartment_numbers`; entity `HouseholdMember` mới bổ sung quan hệ lịch sử theo ngày. | Liên kết cũ và mới hiện cùng tồn tại; chưa có đồng bộ/chuyển dữ liệu giữa chúng. |
+| `Apartment` / `apartments` | Có `id`, `apartmentNumber`; `residentIds`/`billIds` qua collection tables; entity `Household` mới bổ sung giai đoạn hộ. | Liên kết cũ và mới hiện cùng tồn tại; cần TV1/TV3/TV4/TV5 thống nhất cách chuyển consumer/dữ liệu trước khi bỏ liên kết cũ. |
+| `Household` / `households` và `HouseholdMember` / `household_members` | Entity JPA mới lưu căn hộ theo giai đoạn và thành viên theo ngày. | Chưa xác minh schema DB, ràng buộc/index chống chồng lấn hoặc tương thích với dữ liệu cũ. |
+| `HouseholdHeadChangeRequest` / `household_head_change_requests` | Entity JPA mới lưu yêu cầu, trạng thái, ngày xử lý và tên admin xử lý. | Quy tắc một yêu cầu chờ mỗi hộ được kiểm tra ở service; chưa có ràng buộc DB chống tranh chấp đồng thời hoặc kiểm chứng chạy. |
 | `Bill` / `bills` | Có `apartmentNumber` và dữ liệu hóa đơn/thanh toán. | Chưa thấy liên kết hộ và snapshot đại diện trong mô hình quan sát; TV3/TV4 cần xác định triển khai an toàn. |
 | `ApartmentFeeUnit` | Lưu bộ đơn giá được service sử dụng. | Giữ cách tính phí hiện tại đến khi TV3 xác nhận thay đổi nghiệp vụ liên quan. |
 | `Notification`, `ManualNotification` | Có dữ liệu thông báo và người nhận. | Cần kiểm tra quan hệ người nhận khi cập nhật schema vật lý. |
