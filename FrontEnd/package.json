@@ -19,7 +19,6 @@
     "axios": "^1.8.4",
     "framer-motion": "^11.3.7",
     "jwt-decode": "^4.0.0",
-    "npm-force-resolutions": "^0.0.10",
     "react": "^18.3.1",
     "react-apexcharts": "1.4.1",
     "react-calendar": "^5.0.0",
@@ -43,11 +42,7 @@
     "test": "react-scripts test",
     "eject": "react-scripts eject",
     "predeploy": "npm run build",
-    "deploy": "gh-pages -d build",
-    "preinstall": "npx npm-force-resolutions"
-  },
-  "resolutions": {
-    "react-error-overlay": "6.0.9"
+    "deploy": "gh-pages -d build"
   },
   "eslintConfig": {
     "extends": [

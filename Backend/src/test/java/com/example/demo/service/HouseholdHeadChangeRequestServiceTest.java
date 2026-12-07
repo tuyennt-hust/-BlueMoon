@@ -1,0 +1,125 @@
+package com.example.demo.service;
+
+import com.example.demo.entity.Household;
+import com.example.demo.entity.HouseholdHeadChangeRequest;
+import com.example.demo.entity.HouseholdMember;
+import com.example.demo.entity.Resident;
+import com.example.demo.enums.HeadChangeRequestStatus;
+import com.example.demo.enums.HouseholdRole;
+import com.example.demo.repository.HouseholdHeadChangeRequestRepository;
+import com.example.demo.repository.HouseholdMemberRepository;
+import com.example.demo.repository.HouseholdRepository;
+import com.example.demo.repository.ResidentRepository;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.InjectMocks;
+import org.mockito.InOrder;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
+
+import java.time.LocalDate;
+import java.util.Optional;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.inOrder;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+
+@ExtendWith(MockitoExtension.class)
+class HouseholdHeadChangeRequestServiceTest {
+    @Mock private HouseholdRepository householdRepository;
+    @Mock private ResidentRepository residentRepository;
+    @Mock private HouseholdMemberRepository householdMemberRepository;
+    @Mock private HouseholdHeadChangeRequestRepository requestRepository;
+    @Mock private HouseholdService householdService;
+
+    @InjectMocks private HouseholdHeadChangeRequestService requestService;
+
+    @Test
+    void secondPendingRequestFailsAfterLockingHouseholdRow() {
+        Long householdId = 30L;
+        Long residentId = 13L;
+        Household household = new Household();
+        household.setId(householdId);
+        Resident resident = resident(residentId);
+        HouseholdMember member = new HouseholdMember();
+        member.setHouseholdRole(HouseholdRole.MEMBER);
+
+        when(householdRepository.findByIdForUpdate(householdId)).thenReturn(Optional.of(household));
+        when(residentRepository.findById(residentId)).thenReturn(Optional.of(resident));
+        when(householdMemberRepository.findMembershipOnDate(householdId, residentId, LocalDate.now()))
+                .thenReturn(Optional.of(member));
+        when(requestRepository.existsByHouseholdIdAndStatus(householdId, HeadChangeRequestStatus.PENDING))
+                .thenReturn(true);
+
+        assertThrows(IllegalStateException.class,
+                () -> requestService.submitRequest(householdId, residentId));
+
+        InOrder order = inOrder(householdRepository, requestRepository);
+        order.verify(householdRepository).findByIdForUpdate(householdId);
+        order.verify(requestRepository).existsByHouseholdIdAndStatus(
+                householdId, HeadChangeRequestStatus.PENDING);
+        verify(requestRepository, never()).save(any(HouseholdHeadChangeRequest.class));
+    }
+
+    @Test
+    void approveLocksHouseholdAndRequestBeforeApplyingDecision() {
+        HouseholdHeadChangeRequest request = pendingRequest(70L, 30L, 13L);
+        when(requestRepository.findHouseholdIdByRequestId(70L)).thenReturn(Optional.of(30L));
+        when(householdRepository.findByIdForUpdate(30L)).thenReturn(Optional.of(request.getHousehold()));
+        when(requestRepository.findWithDetailsByIdForUpdate(70L)).thenReturn(Optional.of(request));
+        when(requestRepository.save(request)).thenReturn(request);
+
+        HouseholdHeadChangeRequest result = requestService.approveRequest(70L, "admin1");
+
+        InOrder order = inOrder(householdRepository, requestRepository, householdService);
+        order.verify(requestRepository).findHouseholdIdByRequestId(70L);
+        order.verify(householdRepository).findByIdForUpdate(30L);
+        order.verify(requestRepository).findWithDetailsByIdForUpdate(70L);
+        order.verify(householdService).changeHeadAfterApproval(30L, 13L, request);
+        assertEquals(HeadChangeRequestStatus.APPROVED, result.getStatus());
+        assertEquals("admin1", result.getReviewedByUsername());
+    }
+
+    @Test
+    void rejectLocksHouseholdAndRequestBeforeApplyingDecision() {
+        HouseholdHeadChangeRequest request = pendingRequest(71L, 30L, 13L);
+        when(requestRepository.findHouseholdIdByRequestId(71L)).thenReturn(Optional.of(30L));
+        when(householdRepository.findByIdForUpdate(30L)).thenReturn(Optional.of(request.getHousehold()));
+        when(requestRepository.findWithDetailsByIdForUpdate(71L)).thenReturn(Optional.of(request));
+        when(requestRepository.save(request)).thenReturn(request);
+
+        HouseholdHeadChangeRequest result = requestService.rejectRequest(71L, "admin2");
+
+        InOrder order = inOrder(householdRepository, requestRepository);
+        order.verify(requestRepository).findHouseholdIdByRequestId(71L);
+        order.verify(householdRepository).findByIdForUpdate(30L);
+        order.verify(requestRepository).findWithDetailsByIdForUpdate(71L);
+        verify(householdService, never()).changeHeadAfterApproval(any(), any(), any());
+        assertEquals(HeadChangeRequestStatus.REJECTED, result.getStatus());
+        assertEquals("admin2", result.getReviewedByUsername());
+    }
+
+    private static HouseholdHeadChangeRequest pendingRequest(Long id, Long householdId, Long residentId) {
+        Household household = new Household();
+        household.setId(householdId);
+        Resident resident = resident(residentId);
+        HouseholdHeadChangeRequest request = new HouseholdHeadChangeRequest();
+        request.setId(id);
+        request.setHousehold(household);
+        request.setRequestedBy(resident);
+        request.setStatus(HeadChangeRequestStatus.PENDING);
+        request.setRequestedDate(LocalDate.now());
+        return request;
+    }
+
+    private static Resident resident(Long id) {
+        Resident resident = new Resident();
+        resident.setId(id);
+        resident.setFullName("Test Resident " + id);
+        return resident;
+    }
+}
