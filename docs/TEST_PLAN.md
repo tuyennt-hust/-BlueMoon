@@ -8,11 +8,51 @@
 - Chuẩn bị hai cư dân thuộc hai căn hộ khác nhau, một tài khoản admin đã được cấp cho môi trường test, căn hộ trống, căn hộ có nhiều cư dân, cùng hóa đơn chưa trả/đã trả trên các kỳ.
 - Đối soát thanh toán bằng mô phỏng hoặc sandbox được phép sau khi chốt [API contract](API_CONTRACT.md) và [ERD](ERD.md). Không dùng giao dịch thật để kiểm thử ca bên dưới.
 
+### Chuẩn bị MySQL kiểm thử
+
+1. Từ thư mục gốc repo, kiểm tra service MySQL đang chạy và cổng host được ánh xạ tới `127.0.0.1:3306`. Nếu chưa có container, làm theo [hướng dẫn setup local](../LOCAL_SETUP.md#1-khởi-động-mysql).
+
+   ```powershell
+   docker compose -f mysql/docker-compose.yml ps mysql
+   docker compose -f mysql/docker-compose.yml port mysql 3306
+   Test-NetConnection 127.0.0.1 -Port 3306 -InformationLevel Quiet
+   ```
+
+2. Đăng nhập bằng tài khoản quản trị MySQL để chuẩn bị schema test. Nếu dùng root của container, mở phiên bằng `docker compose -f mysql/docker-compose.yml exec mysql mysql -u root -p` và nhập mật khẩu tại prompt. Giữ nguyên các schema phát triển.
+
+   ```sql
+   CREATE DATABASE IF NOT EXISTS bluemoon_test CHARACTER SET utf8mb4;
+   SELECT User, Host FROM mysql.user WHERE User = 'bluemoon_tester';
+   SELECT @@GLOBAL.partial_revokes;
+   ```
+
+   Chỉ chạy hai câu dưới đây nếu truy vấn trên chưa có tài khoản `bluemoon_tester`. MySQL sinh mật khẩu riêng và trả về một lần. Lưu mật khẩu vào trình quản lý mật khẩu cá nhân. Nếu tài khoản đã có, giữ thông tin xác thực hiện tại và kiểm tra quyền ở bước 3. Host `%` cho phép kết nối qua mạng Docker. Giữ cổng container được publish trên loopback.
+
+   ```sql
+   CREATE USER 'bluemoon_tester'@'%' IDENTIFIED BY RANDOM PASSWORD;
+   GRANT ALL PRIVILEGES ON `bluemoon\_test`.* TO 'bluemoon_tester'@'%';
+   ```
+
+   Câu `GRANT` trên áp dụng khi `partial_revokes` là `OFF` (`0`), dùng `\_` để dấu gạch dưới khớp theo nghĩa đen. Nếu `partial_revokes` là `ON` (`1`), dùng `` `bluemoon_test`.* `` trong câu `GRANT`. [Tài liệu MySQL 8.4 về GRANT](https://dev.mysql.com/doc/refman/8.4/en/grant.html)
+
+3. Từ máy host, kiểm tra đúng đường kết nối của Backend. Dùng MySQL client hoặc MySQL Workbench với host `127.0.0.1`, cổng `3306`, user `bluemoon_tester` và schema `bluemoon_test`. Với CLI, nhập mật khẩu khi được hỏi.
+
+   ```powershell
+   mysql --protocol=TCP -h 127.0.0.1 -P 3306 -u bluemoon_tester -p bluemoon_test
+   ```
+
+   ```sql
+   SELECT CURRENT_USER(), DATABASE();
+   SHOW GRANTS;
+   ```
+
+   `CURRENT_USER()` phải là `bluemoon_tester` với host rule MySQL đã khớp, và `DATABASE()` phải là `bluemoon_test`. Quyền thực thi chỉ nằm trên `bluemoon_test.*`. `USAGE ON *.*` không cấp quyền thực thi toàn máy chủ. Nếu thấy quyền trên schema khác, dừng ở bước kiểm tra và nhờ người quản trị rà lại trước khi chạy test. Dùng `bluemoon_tester` cho toàn bộ lượt chạy test.
+
 ### Chạy suite Backend với MySQL cô lập
 
 Hai lớp `@SpringBootTest` dùng profile `test`. Trước khi tạo kết nối, cấu hình kiểm tra đủ ba biến `TEST_DB_*`, chỉ nhận URL `jdbc:mysql://127.0.0.1:3306/bluemoon_test` và tài khoản `bluemoon_tester`. Datasource dùng trực tiếp các giá trị đã kiểm tra, từ chối URL Spring/Hikari xung đột và chặn cấu hình kết nối riêng của Hibernate. Hibernate có thể cập nhật schema kiểm thử này.
 
-Từ thư mục gốc repo, chạy trong một phiên PowerShell riêng. Nhập mật khẩu khi được hỏi. `APP_JWT_SECRET` trong ví dụ là khóa ngẫu nhiên dành cho phiên test.
+Trong thư mục `Backend`, chạy `.\mvnw.cmd -version` và xác nhận Maven 3.9.9 cùng Java 17. Nếu Wrapper lỗi trên Windows, áp dụng hướng dẫn bên dưới. Chạy khối lệnh sau từ thư mục gốc repo trong một phiên PowerShell riêng và nhập mật khẩu khi được hỏi. `APP_JWT_SECRET` trong ví dụ là khóa ngẫu nhiên dành cho phiên test. Khối `finally` dọn cả bốn biến môi trường sau khi chạy.
 
 ```powershell
 Push-Location Backend
@@ -33,9 +73,22 @@ try {
 }
 ```
 
-INT-TEST-01A hoàn thành cấu hình. Suite và hành vi fail-fast chưa được kiểm chứng runtime.
+#### Khi Maven Wrapper lỗi trên Windows
 
-Kết quả chạy sau khi hoàn thành cấu hình được ghi tại [INT-TEST-01C](#int-test-01c--kiểm-chứng-runtime).
+Ưu tiên Wrapper nếu hoạt động. Khi `USERPROFILE` chứa dấu cách và Wrapper lỗi khi gọi `mvn.cmd`, tìm Maven 3.9.9 đã tải trong `.m2/wrapper/dists` của người dùng. Chạy đoạn sau trong cùng phiên PowerShell với khối lệnh chạy suite.
+
+```powershell
+$testMavenCache = Join-Path $env:USERPROFILE '.m2\wrapper\dists'
+$testMaven = Get-ChildItem -LiteralPath $testMavenCache -Recurse -Filter mvn.cmd -File |
+    Where-Object { $_.Directory.Parent.Name -eq 'apache-maven-3.9.9' } |
+    Select-Object -First 1
+if (!$testMaven) { throw 'Không tìm thấy Maven 3.9.9 trong cache Wrapper.' }
+& $testMaven.FullName -version
+```
+
+Xác nhận Maven 3.9.9 và Java 17 từ kết quả `-version`, rồi thay dòng `.\mvnw.cmd test` trong khối `try` bằng `& $testMaven.FullName test`. Nếu cache chưa có Maven, tải bằng Wrapper trước hoặc dùng bản Maven 3.9.9 được cài trên máy và kiểm tra phiên bản tương tự.
+
+Kết quả runtime được ghi tại [INT-TEST-01C](#int-test-01c--kiểm-chứng-runtime).
 
 ## Ca kiểm thử ưu tiên
 
@@ -93,13 +146,13 @@ Maven Wrapper gặp lỗi với đường dẫn Windows chứa dấu cách. TV5 
 
 **BUILD SUCCESS**, 0 failures, 0 errors và 0 skipped. Tổng thời gian 29.011 giây. Hoàn tất lúc `2026-12-08T17:44:55+07:00`.
 
-**Fail-fast và recovery theo xác nhận của TV5**
+**Fail-fast và recovery theo bằng chứng PR-06-FIX-B/C**
 
-| Mã | Tình huống | Kết quả TV5 xác nhận |
-|---|---|---|
-| ENV-01 | Thiếu `TEST_DB_URL` | `BUILD FAILURE` |
-| ENV-02 | URL database không hợp lệ | `BUILD FAILURE` |
-| ENV-03 | Tên tài khoản database không hợp lệ | `BUILD FAILURE` |
-| Recovery | Khôi phục cấu hình hợp lệ | Thành công |
+TV5 chạy lại ngày 08/12/2026. TV5 và ChatGPT đã đối chiếu bằng chứng lưu local tại `Backend/target/pr06-evidence/`.
 
-ENV-01 đến ENV-03 còn thiếu log nguyên nhân cụ thể để đối chiếu với nhánh fail-fast tương ứng. Chờ log trước khi đánh dấu `PASS` cho ba ca này.
+| Mã | Tình huống | Kết quả Maven và nguyên nhân | Trạng thái |
+|---|---|---|---|
+| ENV-01 | Thiếu `TEST_DB_URL` | `BUILD FAILURE` · `Missing required test environment variable: TEST_DB_URL` | PASS |
+| ENV-02 | URL database không hợp lệ | `BUILD FAILURE` · `Tests require local bluemoon_test with the bluemoon_tester account.` | PASS |
+| ENV-03 | Tên tài khoản database không hợp lệ | `BUILD FAILURE` với cùng thông báo bảo vệ datasource như ENV-02 | PASS |
+| RECOVERY | Khôi phục cấu hình hợp lệ | `BUILD SUCCESS` | PASS |
