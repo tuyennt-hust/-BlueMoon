@@ -8,6 +8,35 @@
 - Chuẩn bị hai cư dân thuộc hai căn hộ khác nhau, một tài khoản admin đã được cấp cho môi trường test, căn hộ trống, căn hộ có nhiều cư dân, cùng hóa đơn chưa trả/đã trả trên các kỳ.
 - Đối soát thanh toán bằng mô phỏng hoặc sandbox được phép sau khi chốt [API contract](API_CONTRACT.md) và [ERD](ERD.md). Không dùng giao dịch thật để kiểm thử ca bên dưới.
 
+### Chạy suite Backend với MySQL cô lập
+
+Hai lớp `@SpringBootTest` dùng profile `test`. Trước khi tạo kết nối, cấu hình kiểm tra đủ ba biến `TEST_DB_*`, chỉ nhận URL `jdbc:mysql://127.0.0.1:3306/bluemoon_test` và tài khoản `bluemoon_tester`. Datasource dùng trực tiếp các giá trị đã kiểm tra, từ chối URL Spring/Hikari xung đột và chặn cấu hình kết nối riêng của Hibernate. Hibernate có thể cập nhật schema kiểm thử này.
+
+Từ thư mục gốc repo, chạy trong một phiên PowerShell riêng. Nhập mật khẩu khi được hỏi. `APP_JWT_SECRET` trong ví dụ là khóa ngẫu nhiên dành cho phiên test.
+
+```powershell
+Push-Location Backend
+try {
+    $env:TEST_DB_URL = 'jdbc:mysql://127.0.0.1:3306/bluemoon_test'
+    $env:TEST_DB_USERNAME = 'bluemoon_tester'
+    $testPassword = Read-Host 'Mật khẩu MySQL của bluemoon_tester' -AsSecureString
+    $env:TEST_DB_PASSWORD = [pscredential]::new($env:TEST_DB_USERNAME, $testPassword).GetNetworkCredential().Password
+    $testJwtBytes = New-Object byte[] 32
+    $testJwtRandom = [System.Security.Cryptography.RandomNumberGenerator]::Create()
+    try { $testJwtRandom.GetBytes($testJwtBytes) } finally { $testJwtRandom.Dispose() }
+    $env:APP_JWT_SECRET = [Convert]::ToBase64String($testJwtBytes)
+    .\mvnw.cmd test
+} finally {
+    Remove-Item Env:TEST_DB_PASSWORD, Env:TEST_DB_USERNAME, Env:TEST_DB_URL, Env:APP_JWT_SECRET -ErrorAction SilentlyContinue
+    if ($testPassword) { $testPassword.Dispose() }
+    Pop-Location
+}
+```
+
+INT-TEST-01A hoàn thành cấu hình. Suite và hành vi fail-fast chưa được kiểm chứng runtime.
+
+Kết quả chạy sau khi hoàn thành cấu hình được ghi tại [INT-TEST-01C](#int-test-01c--kiểm-chứng-runtime).
+
 ## Ca kiểm thử ưu tiên
 
 | Mã | Phụ trách | Ca kiểm thử | Kỳ vọng |
@@ -25,7 +54,7 @@
 
 ### Nghiệm thu T06
 
-Đề xuất dùng schema kiểm thử riêng `bluemoon_test` hoặc tái sử dụng schema test hiện có nếu phù hợp. TV2 chuẩn bị dữ liệu cư trú giả, TV3 chuẩn bị dữ liệu khoản thu giả, TV5 chuẩn hóa môi trường và nghiệm thu. Chưa tạo schema hoặc chạy các ca dưới đây.
+TV5 đã chuẩn bị schema kiểm thử riêng `bluemoon_test`. TV2 chuẩn bị dữ liệu cư trú giả, TV3 chuẩn bị dữ liệu khoản thu giả, TV5 chuẩn hóa môi trường và nghiệm thu. Chưa tạo fixture hoặc chạy các ca dưới đây trong INT-TEST-01A.
 
 | Mã | Ca kiểm thử | Kỳ vọng |
 |---|---|---|
@@ -43,3 +72,34 @@
 - **Kiểm tra chạy:** Có thể dùng `./mvnw test` hoặc `.\mvnw.cmd test` trong `Backend/` và `npm test -- --watchAll=false`, `npm run build` trong `FrontEnd/` sau khi thiết lập môi trường. Mỗi lệnh có điều kiện riêng. Ca UI và tích hợp cần chạy với dịch vụ phù hợp.
 - Mỗi kết quả ghi mã ca, phiên bản/commit, môi trường, dữ liệu giả, lệnh hoặc thao tác, kỳ vọng, kết quả thực tế và trạng thái `PASS`, `FAIL`, `BLOCKED` hoặc `NOT RUN`. Đính kèm bằng chứng đã loại dữ liệu nhạy cảm.
 - Các ca phụ thuộc mục DRAFT hoặc chức năng chưa có được ghi `BLOCKED` khi lập đợt kiểm thử. Khi contract đổi, cập nhật ca tương ứng trước khi dùng làm tiêu chí PR.
+
+### INT-TEST-01C — Kiểm chứng runtime
+
+TV5 chạy bằng PowerShell ngày 08/12/2026 trên `feature/tv5-integration`, baseline `111a7e0` cùng cấu hình INT-TEST-01A. Môi trường dùng Spring profile `test`, schema MySQL `bluemoon_test` và tài khoản `bluemoon_tester` có quyền giới hạn trong schema này.
+
+Maven Wrapper gặp lỗi với đường dẫn Windows chứa dấu cách. TV5 khắc phục bằng cách gọi trực tiếp Maven 3.9.9 trong cache. Lần chạy đầu báo 27 tests, 0 failures và 11 errors do MySQL từ chối xác thực. JDBC kết nối thành công sau khi TV5 xác minh tài khoản và nhập lại mật khẩu.
+
+**Regression chính thức theo log Maven do TV5 cung cấp**
+
+| Test suite | Số ca đạt |
+|---|---:|
+| `DemoApplicationTests` | 1/1 |
+| `HouseholdBillingIntegrationTests` | 10/10 |
+| `JwtAuthenticationFilterTest` | 4/4 |
+| `HouseholdHeadChangeRequestServiceTest` | 3/3 |
+| `HouseholdServiceTest` | 6/6 |
+| `UserServiceTest` | 3/3 |
+| **Tổng** | **27/27** |
+
+**BUILD SUCCESS**, 0 failures, 0 errors và 0 skipped. Tổng thời gian 29.011 giây. Hoàn tất lúc `2026-12-08T17:44:55+07:00`.
+
+**Fail-fast và recovery theo xác nhận của TV5**
+
+| Mã | Tình huống | Kết quả TV5 xác nhận |
+|---|---|---|
+| ENV-01 | Thiếu `TEST_DB_URL` | `BUILD FAILURE` |
+| ENV-02 | URL database không hợp lệ | `BUILD FAILURE` |
+| ENV-03 | Tên tài khoản database không hợp lệ | `BUILD FAILURE` |
+| Recovery | Khôi phục cấu hình hợp lệ | Thành công |
+
+ENV-01 đến ENV-03 còn thiếu log nguyên nhân cụ thể để đối chiếu với nhánh fail-fast tương ứng. Chờ log trước khi đánh dấu `PASS` cho ba ca này.
