@@ -72,3 +72,5 @@ TV5 phê duyệt BD-01 đến BD-04 ngày 06/12/2026. Các owner liên quan còn
 ## Cách cập nhật
 
 Mỗi mục mới ghi ngày, mã công việc, chủ trì, thay đổi chính, trạng thái, quyết định/điểm chờ, lệnh kiểm tra đã chạy và PR nếu có. Các thay đổi lớn về kiến trúc, dependency hoặc xóa chức năng cần có kế hoạch được đồng ý trước. Khi bối cảnh thay đổi, cập nhật [PROJECT_CONTEXT.md](PROJECT_CONTEXT.md).
+
+| 2026-12-08 | INT-MIGRATION-01A–F, TV5 | Khảo sát read-only MySQL local và đối chiếu JPA/ERD tại `edc458c`. Dev 11 bảng, test 15 bảng/92 cột; 29 cột thiếu ở dev theo chiều so sánh đã chạy. Test có 30 ràng buộc, 28 index; D01–D16 đạt 14 PASS, 2 REVIEW do 5 hóa đơn thiếu ít nhất một snapshot, 0 FAIL theo tiêu chí khảo sát. Ghi 20 finding và đề xuất Expand–Migrate–Validate–Contract; chưa thực thi migration, chưa sửa DB/code, chưa chạy lại Maven. Còn chốt schema, owner và kiểm thử trên bản sao. [Báo cáo khảo sát](DATABASE_MIGRATION_REPORT.md). |
