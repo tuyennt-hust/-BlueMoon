@@ -23,7 +23,7 @@ Giai đoạn hoàn thiện các luồng nghiệp vụ chính. Baseline chạy lo
 | BM-02 và thao tác trên navbar | TV5 | TV1, TV2 | Gửi và lịch sử thông báo thủ công đã qua. Đọc trên navbar trả HTTP 404. Đánh dấu đọc/xóa chưa có mapping tương ứng được xác nhận |
 | Mở rộng kiểm thử và bằng chứng chất lượng | TV5 | TV1–4 | Còn sửa/xóa/kích hoạt/vô hiệu hóa cư dân, xóa/xuất hóa đơn, tạo đợt/tạo lô, thống kê và thiết kế ca hộp đen/hộp trắng theo Chương 9 |
 | Rà hướng dẫn local, dữ liệu demo giả và hướng dẫn sử dụng | TV5 | TV1–4 | Đã xác minh baseline Windows. Còn lỗi Maven Wrapper khi cache chứa dấu cách và cảnh báo ESLint |
-| Rà dependency và đề xuất CI | TV5 | TV1–4 | Audit frontend ngày 04/12 ghi 33 mục. Chưa có kết quả audit Maven/image Docker trong baseline. CI là đề xuất chờ duyệt |
+| Rà dependency và đề xuất CI | TV5 | TV1–4 | INT-04A/B rà npm, Maven/OSV và gỡ `sharp` không dùng. Audit npm hiện còn 61 mục, gồm một critical ở chuỗi dev server. Còn xác minh image và chốt phương án CRA, Router, Spring Boot. Xem [báo cáo dependency](DEPENDENCY_SECURITY_REPORT.md) |
 | Duyệt bộ tài liệu INT-02C.1 trước commit | TV5 | TV1–4 | Phương hướng INT-02C đã được TV5 duyệt. Baseline đã ẩn danh, checklist, ma trận và backlog sơ bộ chờ rà soát tại working tree |
 
 ## Lịch sử
@@ -37,6 +37,7 @@ Giai đoạn hoàn thiện các luồng nghiệp vụ chính. Baseline chạy lo
 | 2026-12-04 | INT-02B, kiểm thử baseline trên `cc5b9e3` | TV5 chạy Backend và Chrome với schema MySQL thử riêng. 24 ca gồm 16 PASS, 2 FAIL (AUTH-03 và NOTI-02), 1 BLOCKED (AUTH-06), 3 NOT TESTED và 2 NOT IMPLEMENTED. BM-01 và BM-02 có bằng chứng runtime. BM-03 có quan sát mở dialog và đối chiếu mã. BM-04 là phát hiện tĩnh. Audit frontend ghi 33 mục (1 critical, 19 high, 4 moderate, 9 low). Xem [báo cáo baseline](BASELINE_TEST_REPORT.md) |
 | 2026-12-05 | INT-02C, rà soát baseline và tính nhất quán | Hoàn thành đối chiếu hai DOCX, xác nhận số ca, mã BM-01 đến BM-04 và tổng audit từ JSON local. TV5 đã duyệt phương hướng đối chiếu 35 bài và ma trận MH-01 đến MH-11. Điểm ẩn danh tên gọi nội bộ được xử lý tại INT-02C.1 |
 | 2026-12-05 | INT-02C.1, chốt baseline và thiết lập truy vết | TV5 hoàn thành ẩn danh [baseline](BASELINE_TEST_REPORT.md), giữ nguyên bằng chứng ngày 04/12 tại `cc5b9e3`. Tạo [checklist 35 bài](COURSE_CHECKLIST.md), [ma trận MH-01 đến MH-11](REQUIREMENTS_TRACEABILITY.md) và [Product Backlog sơ bộ](PRODUCT_BACKLOG.md). Đã kiểm tra mã ca, số đếm, phạm vi file và `git diff --check`. Lượt này kiểm tra tài liệu. Hình nhúng trong DOCX chưa được đối chiếu trực quan. Bản chi tiết và các mục PROPOSED chờ duyệt trước commit |
+| 2026-12-06 | INT-04A/B, rà và xử lý dependency | TV5 gỡ `sharp` khỏi manifest và lockfile Frontend. `npm audit` đầy đủ và `--omit=dev` cùng giảm 62 xuống 61 mục. Đã chạy `npm ci`, `npm ls`, build, Jest, smoke giao diện đăng nhập và Maven dependency tree với OSV. Build và smoke giao diện qua, Jest không có ca. Xem [báo cáo dependency](DEPENDENCY_SECURITY_REPORT.md) để biết kết quả theo từng phiên bản npm và phần chưa xác minh. Chờ TV5 review |
 
 ## Cách cập nhật
 
