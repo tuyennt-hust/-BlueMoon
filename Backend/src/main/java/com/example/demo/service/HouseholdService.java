@@ -7,6 +7,8 @@ import com.example.demo.entity.HouseholdHeadChangeRequest;
 import com.example.demo.entity.HouseholdRepresentativeHistory;
 import com.example.demo.entity.Resident;
 import com.example.demo.enums.HouseholdRole;
+import com.example.demo.enums.HouseholdOccupancyType;
+import com.example.demo.enums.ApartmentStatus;
 import com.example.demo.enums.PresenceStatus;
 import com.example.demo.enums.ResidenceType;
 import com.example.demo.repository.ApartmentRepository;
@@ -104,9 +106,20 @@ public class HouseholdService {
                                              LocalDate startDate,
                                              ResidenceType residenceType,
                                              Long previousMembershipId) {
+        return createHouseholdWithHead(apartmentId, headResidentId, startDate, residenceType,
+                previousMembershipId, HouseholdOccupancyType.OWNER_OCCUPIED);
+    }
+
+    @Transactional(isolation = Isolation.READ_COMMITTED)
+    public Household createHouseholdWithHead(Long apartmentId,
+                                             Long headResidentId,
+                                             LocalDate startDate,
+                                             ResidenceType residenceType,
+                                             Long previousMembershipId,
+                                             HouseholdOccupancyType occupancyType) {
         validateDateRange(startDate, null);
-        if (residenceType == null) {
-            throw new IllegalArgumentException("Loại cư trú không được để trống");
+        if (residenceType == null || occupancyType == null) {
+            throw new IllegalArgumentException("Loại cư trú và hình thức ở không được để trống");
         }
 
         Apartment apartment = apartmentRepository.findById(apartmentId)
@@ -129,7 +142,13 @@ public class HouseholdService {
         Household household = new Household();
         household.setApartment(apartment);
         household.setStartDate(startDate);
+        household.setOccupancyType(occupancyType);
         household = householdRepository.save(household);
+
+        if (!startDate.isAfter(LocalDate.now())) {
+            apartment.setStatus(statusFor(occupancyType));
+            apartmentRepository.save(apartment);
+        }
 
         HouseholdMember head = new HouseholdMember();
         head.setHousehold(household);
@@ -260,8 +279,28 @@ public class HouseholdService {
             household.setEndDate(endDate);
             householdRepository.save(household);
             closeRepresentativeHistory(household.getId(), endDate.plusDays(1).atStartOfDay());
+            if (endDate.isBefore(LocalDate.now())) {
+                updateApartmentStatusForDate(household.getApartment().getId(), LocalDate.now());
+            }
         }
         return member;
+    }
+
+    private ApartmentStatus statusFor(HouseholdOccupancyType occupancyType) {
+        return occupancyType == HouseholdOccupancyType.RENTAL
+                ? ApartmentStatus.RENT
+                : ApartmentStatus.OCCUPIED;
+    }
+
+    private void updateApartmentStatusForDate(Long apartmentId, LocalDate effectiveDate) {
+        Apartment apartment = apartmentRepository.findById(apartmentId)
+                .orElseThrow(() -> new EntityNotFoundException("Không tìm thấy căn hộ"));
+        Household activeHousehold = householdRepository.findHouseholdOnDate(apartmentId, effectiveDate)
+                .orElse(null);
+        apartment.setStatus(activeHousehold == null
+                ? ApartmentStatus.VACANT
+                : statusFor(activeHousehold.getOccupancyType()));
+        apartmentRepository.save(apartment);
     }
 
     @Transactional(isolation = Isolation.READ_COMMITTED)

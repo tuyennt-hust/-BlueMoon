@@ -12,10 +12,16 @@ import com.example.demo.enums.BillStatus;
 import com.example.demo.enums.BillType;
 import com.example.demo.repository.ApartmentRepository;
 import com.example.demo.repository.BillRepository;
+import com.example.demo.repository.HouseholdRepository;
 import com.example.demo.repository.ResidentRepository;
+import jakarta.persistence.EntityManager;
+import jakarta.persistence.LockModeType;
+import jakarta.persistence.PersistenceContext;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.jpa.domain.Specification;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDate;
 import java.time.LocalDateTime;
@@ -33,6 +39,13 @@ public class ApartmentService {
     private ApartmentFeeUnitService apartmentFeeUnitService;
     @Autowired
     private ResidentRepository residentRepository;
+    @Autowired
+    private BillRepository billRepository;
+    @Autowired
+    private HouseholdRepository householdRepository;
+
+    @PersistenceContext
+    private EntityManager entityManager;
 
     // Lấy danh sách tất cả các căn hộ
     public List<Apartment> getAllApartments() {
@@ -76,17 +89,20 @@ public class ApartmentService {
         apartment.setRoomNumber(apartmentDTO.getRoomNumber());
         apartment.setFloor(apartmentDTO.getFloor());
         apartment.setArea(apartmentDTO.getArea());
+        apartment.setStatus(ApartmentStatus.VACANT);
         apartment.setType(apartmentDTO.getType());
 
         apartmentRepository.save(apartment);
     }
 
     public void updateApartment(ApartmentDTO apartmentDTO) {
-        Apartment apartment = getApartmentByNumber(apartmentDTO.getApartmentNumber());
+        Apartment apartment = apartmentRepository.findById(apartmentDTO.getId())
+                .orElseThrow(() -> new RuntimeException("Căn hộ không tồn tại"));
+        apartment.setApartmentNumber(apartmentDTO.getApartmentNumber());
         apartment.setRoomNumber(apartmentDTO.getRoomNumber());
         apartment.setFloor(apartmentDTO.getFloor());
         apartment.setArea(apartmentDTO.getArea());
-        apartment.setStatus(apartmentDTO.getStatus());
+        apartment.setType(apartmentDTO.getType());
 
         apartmentRepository.save(apartment);
     }
@@ -175,8 +191,34 @@ public class ApartmentService {
     }
 
     // Xóa căn hộ theo ID
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public void deleteApartment(Long id) {
-        apartmentRepository.deleteById(id);
+        Apartment apartment = apartmentRepository.findById(id).orElse(null);
+        if (apartment == null) {
+            return;
+        }
+
+        entityManager.lock(apartment, LockModeType.PESSIMISTIC_WRITE);
+
+        String apartmentNumber = apartment.getApartmentNumber();
+        boolean hasHouseholdHistory = !householdRepository
+                .findByApartmentIdOrderByStartDateAsc(id).isEmpty();
+        boolean hasResidentLinks = hasEntries(apartment.getResidentIds()) || residentRepository.findAll().stream()
+                .anyMatch(resident -> resident.getApartmentNumbers() != null
+                        && resident.getApartmentNumbers().contains(apartmentNumber));
+        boolean hasBillLinks = hasEntries(apartment.getBillIds()) || billRepository.findAll().stream()
+                .anyMatch(bill -> Objects.equals(bill.getApartmentNumber(), apartmentNumber));
+
+        if (hasHouseholdHistory || hasResidentLinks || hasBillLinks) {
+            throw new IllegalStateException(
+                    "Không thể xóa căn hộ đã có lịch sử hộ gia đình, cư dân hoặc hóa đơn");
+        }
+
+        apartmentRepository.delete(apartment);
+    }
+
+    private boolean hasEntries(Collection<?> entries) {
+        return entries != null && !entries.isEmpty();
     }
     
     // Phương thức filter căn hộ

@@ -59,23 +59,24 @@ public class AdminListApartmentController {
     }
     
     @PostMapping("/edit-apartment")
-    public ResponseEntity<String> updateApartment(@RequestBody Apartment apartment) {
-        ApartmentDTO apartmentDTO = new ApartmentDTO();
-
-        apartmentDTO.setApartmentNumber(apartment.getApartmentNumber());
-        apartmentDTO.setRoomNumber(apartment.getRoomNumber());
-        apartmentDTO.setArea(apartment.getArea());
-        apartmentDTO.setFloor(apartment.getFloor());
-        apartmentDTO.setStatus(apartment.getStatus());
-        apartmentDTO.setType(apartment.getType());
-
+    public ResponseEntity<String> updateApartment(@Valid @RequestBody ApartmentDTO apartmentDTO) {
+        if (apartmentDTO.getId() == null) {
+            return ResponseEntity.badRequest().body("Apartment ID is required");
+        }
+        if (apartmentService.getApartmentById(apartmentDTO.getId()).isEmpty()) {
+            return ResponseEntity.status(HttpStatus.NOT_FOUND).body("Apartment not found");
+        }
         apartmentService.updateApartment(apartmentDTO);
         return ResponseEntity.ok("Apartment updated successfully");
     }
 
     @DeleteMapping("/delete/{id}")
     public ResponseEntity<Void> deleteApartment(@PathVariable Long id) {
-        apartmentService.deleteApartment(id);
-        return ResponseEntity.noContent().build();
+        try {
+            apartmentService.deleteApartment(id);
+            return ResponseEntity.noContent().build();
+        } catch (IllegalStateException exception) {
+            return ResponseEntity.status(HttpStatus.CONFLICT).build();
+        }
     }
 }

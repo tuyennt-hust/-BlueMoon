@@ -12,9 +12,11 @@ import lombok.*;
 @NoArgsConstructor
 @AllArgsConstructor
 @ToString
+@UniqueApartmentNumber(message = "Số căn hộ đã tồn tại")
 public class ApartmentDTO {
+    private Long id;
+
     @NotBlank(message = "Số căn hộ là cần thiết")
-    @UniqueApartmentNumber(message = "Số căn hộ đã tồn tại")
     private String apartmentNumber;
 
     @NotBlank(message = "Số phòng là cần thiết")
@@ -28,7 +30,6 @@ public class ApartmentDTO {
     @DecimalMin(value = "10.0", message = "vui lòng nhập vào diện tích hợp lệ")
     private Double area;
 
-    @NotNull(message = "Trạng thái là cần thiết")
     private ApartmentStatus status;
 
     @NotNull(message = "Loại căn hộ là cần thiết")
