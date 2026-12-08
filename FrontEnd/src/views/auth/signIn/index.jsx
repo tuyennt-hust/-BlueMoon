@@ -131,8 +131,6 @@ function SignIn() {
 
     const requestBody = { name, password };
 
-    console.log("Sending JSON to backend:", JSON.stringify(requestBody, null, 2));
-
     try {
       const response = await fetch(`${API_BASE_URL}/api/auth/login`, {
         method: "POST",
@@ -142,7 +140,6 @@ function SignIn() {
 
       // Get raw text from server
       const rawData = await response.text();
-      console.log("Raw response:", rawData);
 
       // Check if server response is JSON
       let data;
@@ -152,8 +149,6 @@ function SignIn() {
         // If error when parsing JSON, server may return just a token string
         data = { token: rawData };
       }
-
-      console.log("Parsed Data:", data);
 
       if (!response.ok) {
         throw new Error(data.message || "You provided wrong information!");
