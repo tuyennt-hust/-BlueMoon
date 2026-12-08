@@ -152,3 +152,17 @@ MIG-03 và MIG-10 là các finding kiểm kê đã được làm rõ, không ph�
 ## 9. Kết luận (01F)
 
 Hoàn thành khảo sát read-only và đề xuất migration, đủ căn cứ lập tài liệu điều phối. Chưa triển khai migration, chưa thay đổi DB, chưa chạy lại Maven, chưa kiểm chứng trên máy thành viên khác và chưa chốt toàn bộ schema vật lý. Không dùng thêm Codex trong lượt khảo sát. Chờ review tài liệu, commit/push và phê duyệt riêng cho công việc triển khai migration.
+
+## 10. Bổ sung đối soát chỉ đọc TV2-S03A
+
+TV5 cung cấp kết quả đối soát trên database phát triển local `bluemoon_db` dùng MySQL `8.4.13`. Lượt đối soát chỉ đọc và giữ nguyên dữ liệu, schema.
+
+| Phép kiểm | Kết quả |
+|---|---|
+| L01–L07 · Đối soát liên kết legacy | Cả bảy phép kiểm đều trả `0` |
+| L08 · Tài khoản chưa liên kết cư dân | `0` |
+| L09 · Tham chiếu cư dân mồ côi từ tài khoản | `0` |
+| L10 · Cư dân chưa có tài khoản | `0` |
+| Trạng thái căn hộ | `VACANT = 50` |
+
+Các bảng quan hệ legacy hiện có trong tập dữ liệu local này không chứa liên kết cần backfill. Kết quả giới hạn ở dữ liệu `bluemoon_db` đã khảo sát. Mức sẵn sàng cho môi trường sản xuất vẫn chờ đối soát dữ liệu đích, kiểm chứng backfill trên bản sao có dữ liệu đại diện và nghiệm thu migration. Lượt đối soát chưa chạy migration.
