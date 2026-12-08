@@ -1,41 +1,12 @@
-import { useEffect, useState } from "react";
 import { Flex, Text, Box, Badge, useColorModeValue } from "@chakra-ui/react";
 import Card from "components/card/Card.js";
 import Menu from "components/menu/MainMenu";
+import useNotificationInbox from "services/useNotificationInbox";
 
 export default function Notifications(props) {
   const { ...rest } = props;
   const textColorPrimary = useColorModeValue("secondaryGray.900", "white");
-  const [notifications, setNotifications] = useState({
-    unreadNotifications: [],
-    readNotifications: [],
-    unreadCount: 0
-  });
-
-  useEffect(() => {
-    const fetchNotifications = async () => {
-      try {
-        const token = localStorage.getItem("token");
-        if (!token) return;
-
-        const response = await fetch(
-          `${API_BASE_URL}/api/notifications/check`,
-          {
-            method: "GET",
-            headers: {
-              Authorization: `Bearer ${token}`
-            }
-          }
-        );
-        const data = await response.json();
-        setNotifications(data);
-      } catch (error) {
-        console.error("Error fetching notifications:", error);
-      }
-    };
-
-    fetchNotifications();
-  }, []);
+  const { inbox: notifications, loading, error } = useNotificationInbox();
 
   return (
     <Card mb="20px" mt="40px" mx="auto" maxW="410px" {...rest}>
@@ -55,6 +26,9 @@ export default function Notifications(props) {
         </Text>
         <Menu />
       </Flex>
+
+      {loading && <Text color="gray.500" fontSize="sm" role="status">Loading notifications…</Text>}
+      {error && <Text color="gray.500" fontSize="sm" role="alert">{error}</Text>}
 
       {/* Unread Notifications */}
       {notifications.unreadNotifications.length > 0 && (
@@ -119,7 +93,7 @@ export default function Notifications(props) {
       )}
 
       {/* Empty State */}
-      {notifications.unreadNotifications.length === 0 &&
+      {!loading && !error && notifications.unreadNotifications.length === 0 &&
         notifications.readNotifications.length === 0 && (
           <Text color="gray.500" fontSize="sm">
             No notifications available
