@@ -1,11 +1,14 @@
 package com.example.demo.service;
 
 import java.time.LocalDateTime;
+import java.util.ArrayList;
 import java.util.List;
 
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
+import com.example.demo.dto.NotificationInboxResponse;
+import com.example.demo.dto.NotificationResponse;
 import com.example.demo.entity.Notification;
 import com.example.demo.entity.Resident;
 import com.example.demo.entity.User;
@@ -15,14 +18,16 @@ import com.example.demo.repository.UserRepository;
 
 @Service
 public class NotificationService {
-    @Autowired
-    private NotificationRepository notificationRepository;
+    private final NotificationRepository notificationRepository;
+    private final ResidentRepository residentRepository;
+    private final UserRepository userRepository;
 
-    @Autowired
-    private ResidentRepository residentRepository;
-    
-    @Autowired
-    private UserRepository userRepository;
+    public NotificationService(NotificationRepository notificationRepository, ResidentRepository residentRepository,
+                               UserRepository userRepository) {
+        this.notificationRepository = notificationRepository;
+        this.residentRepository = residentRepository;
+        this.userRepository = userRepository;
+    }
 
     public void createNotification(Long residentId, String message, String linkHeader, String linkAPI) {
         Resident resident = residentRepository.findById(residentId)
@@ -39,16 +44,62 @@ public class NotificationService {
         notificationRepository.save(notification);
     }
 
-    public List<Notification> getResidentNotifications(Resident resident) {
-        return notificationRepository.findByResidentOrderByCreatedAtDesc(resident);
+    @Transactional(readOnly = true)
+    public NotificationInboxResponse getInbox(String username) {
+        Long residentId = findRecipientId(username);
+        if (residentId == null) {
+            return new NotificationInboxResponse(List.of(), List.of(), 0);
+        }
+
+        List<NotificationResponse> unread = new ArrayList<>();
+        List<NotificationResponse> read = new ArrayList<>();
+        for (Notification notification : notificationRepository.findByResident_IdOrderByCreatedAtDescIdDesc(residentId)) {
+            NotificationResponse response = new NotificationResponse(notification.getId(), notification.getMessage(),
+                    notification.isRead(), notification.getCreatedAt(), notification.getLinkHeader(), notification.getLinkAPI());
+            if (notification.isRead()) {
+                read.add(response);
+            } else {
+                unread.add(response);
+            }
+        }
+        return new NotificationInboxResponse(unread, read, unread.size());
     }
 
-    public int getUnreadCount(Resident resident) {
-        return notificationRepository.countByResidentAndReadFalse(resident);
+    @Transactional
+    public void markAllAsRead(String username) {
+        Long residentId = findRecipientId(username);
+        if (residentId != null) {
+            notificationRepository.markAllAsRead(residentId);
+        }
     }
 
-    public void markAllAsRead(Resident resident) {
-        notificationRepository.markAllAsRead(resident);
+    @Transactional
+    public boolean markAsRead(String username, Long notificationId) {
+        Long residentId = findRecipientId(username);
+        if (residentId == null) {
+            return false;
+        }
+        Notification notification = notificationRepository.findByIdAndResident_Id(notificationId, residentId).orElse(null);
+        if (notification == null) {
+            return false;
+        }
+        notification.setRead(true);
+        return true;
+    }
+
+    @Transactional
+    public boolean deleteNotification(String username, Long notificationId) {
+        Long residentId = findRecipientId(username);
+        return residentId != null && notificationRepository.deleteOwnedNotification(notificationId, residentId) == 1;
+    }
+
+    private Long findRecipientId(String username) {
+        User account = userRepository.findByName(username);
+        if (account == null || !account.isActivation() || account.isResidentAccessRestricted()) {
+            return null;
+        }
+        Long residentId = account.getResidentId();
+        return residentId != null && residentRepository.existsById(residentId) ? residentId : null;
     }
     
     public boolean sendNotificationToUser(Long userId, String message) {
@@ -69,27 +120,4 @@ public class NotificationService {
         }
     }
 
-    public List<Notification> findByResidentAndReadFalse(Resident resident) {
-        return notificationRepository.findByResidentAndReadFalse(resident);
-    }
-
-    public void saveAll(List<Notification> unreadNotifications) {
-        notificationRepository.saveAll(unreadNotifications);
-    }
-    public void deleteNotificationById(Long notificationId) {
-        if (!notificationRepository.existsById(notificationId)) {
-            throw new RuntimeException("Notification not found with id: " + notificationId);
-        }
-        notificationRepository.deleteById(notificationId);
-    }
-    public void markAsReadById(Long notificationId) {
-        Notification notification = notificationRepository.findById(notificationId)
-                .orElseThrow(() -> new RuntimeException("Notification not found with id: " + notificationId));
-
-        if (!notification.isRead()) {
-            notification.setRead(true);
-            notificationRepository.save(notification);
-        }
-    }
-    
 }
