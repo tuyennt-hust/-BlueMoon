@@ -31,7 +31,6 @@
     "react-scripts": "^5.0.0",
     "react-toastify": "^11.0.5",
     "react-window": "^1.8.11",
-    "sharp": "^0.33.5",
     "stylis": "^4.3.2",
     "stylis-plugin-rtl": "^2.0.2",
     "web-vitals": "^4.2.2"
