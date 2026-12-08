@@ -3,19 +3,17 @@ package com.example.demo.service;
 import com.example.demo.dto.SepayWebhookRequest;
 import com.example.demo.entity.Bill;
 import com.example.demo.entity.PaymentTransaction;
-import com.example.demo.entity.Resident;
 import com.example.demo.entity.User;
-import com.example.demo.entity.Apartment;
 import com.example.demo.enums.BillStatus;
 import com.example.demo.enums.PaymentProvider;
 import com.example.demo.enums.PaymentTransactionStatus;
+import com.example.demo.repository.BillRepository;
 import com.example.demo.repository.PaymentTransactionRepository;
-import com.example.demo.repository.ApartmentRepository;
-import com.example.demo.repository.ResidentRepository;
 import com.example.demo.repository.UserRepository;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.util.UriComponentsBuilder;
@@ -31,10 +29,10 @@ import java.util.*;
 @Service
 public class PaymentService {
     private final PaymentTransactionRepository transactionRepository;
+    private final BillRepository billRepository;
     private final BillService billService;
     private final UserRepository userRepository;
-    private final ResidentRepository residentRepository;
-    private final ApartmentRepository apartmentRepository;
+    private final UserService userService;
     private final NotificationService notificationService;
     private final String webhookApiKey;
     private final String qrBaseUrl;
@@ -42,19 +40,19 @@ public class PaymentService {
     private final String accountNumber;
     private final String bankName;
 
-    public PaymentService(PaymentTransactionRepository transactionRepository, BillService billService,
-                          UserRepository userRepository, ResidentRepository residentRepository,
-                          ApartmentRepository apartmentRepository, NotificationService notificationService,
+    public PaymentService(PaymentTransactionRepository transactionRepository, BillRepository billRepository,
+                          BillService billService, UserRepository userRepository, UserService userService,
+                          NotificationService notificationService,
                           @Value("${sepay.webhook-api-key:}") String webhookApiKey,
                           @Value("${sepay.qr-url:https://qr.sepay.vn/img}") String qrBaseUrl,
                           @Value("${sepay.bank-code:}") String bankCode,
                           @Value("${sepay.account-number:}") String accountNumber,
                           @Value("${sepay.bank-name:}") String bankName) {
         this.transactionRepository = transactionRepository;
+        this.billRepository = billRepository;
         this.billService = billService;
         this.userRepository = userRepository;
-        this.residentRepository = residentRepository;
-        this.apartmentRepository = apartmentRepository;
+        this.userService = userService;
         this.notificationService = notificationService;
         this.webhookApiKey = webhookApiKey;
         this.qrBaseUrl = qrBaseUrl;
@@ -65,8 +63,7 @@ public class PaymentService {
 
     @Transactional
     public Map<String, Object> createCheckout(Long billId, String username) {
-        Bill bill = billService.getBillById(billId);
-        if (bill == null) throw new NoSuchElementException("Không tìm thấy hóa đơn");
+        Bill bill = findBillForUpdate(billId);
         requireCurrentResidentAccess(username, bill);
         if (bill.getStatus() == BillStatus.PAID) throw new IllegalStateException("Hóa đơn đã thanh toán");
         if (bill.getPaymentReferenceCode() == null || bill.getPaymentReferenceCode().isBlank()) {
@@ -119,13 +116,15 @@ public class PaymentService {
         String providerTransactionId = request.getId().toString();
         if (transactionRepository.existsByProviderAndProviderTransactionId(
                 PaymentProvider.SEPAY, providerTransactionId)) return "duplicate";
-
         List<Bill> matches = billService.getAllBills().stream()
                 .filter(b -> b.getPaymentReferenceCode() != null && hasExactReference(request.getContent(), b.getPaymentReferenceCode()))
                 .toList();
         if (matches.size() != 1) return "unmatched";
 
-        Bill bill = matches.get(0);
+        Bill bill = findBillForUpdate(matches.get(0).getId());
+        // The bill row lock serializes duplicate webhooks and cash confirmation for this bill.
+        if (transactionRepository.existsByProviderAndProviderTransactionId(
+                PaymentProvider.SEPAY, providerTransactionId)) return "duplicate";
         PaymentTransaction transaction = transactionRepository
                 .findFirstByBill_IdAndProviderAndStatusOrderByCreatedAtDesc(
                         bill.getId(), PaymentProvider.SEPAY, PaymentTransactionStatus.PENDING)
@@ -162,11 +161,13 @@ public class PaymentService {
 
     @Transactional
     public PaymentTransaction confirmCashPayment(Long billId, String adminUsername) {
-        Bill bill = billService.getBillById(billId);
-        if (bill == null) throw new NoSuchElementException("Không tìm thấy hóa đơn");
+        Bill bill = findBillForUpdate(billId);
         if (bill.getStatus() == BillStatus.PAID) throw new IllegalStateException("Hóa đơn đã thanh toán");
 
-        billService.confirmPayment(billId, adminUsername, true);
+        bill.setStatus(BillStatus.PAID);
+        bill.setPaymentError(null);
+        bill.setLastCheckTime(LocalDateTime.now());
+        billService.save(bill);
         PaymentTransaction transaction = new PaymentTransaction();
         transaction.setBill(bill);
         transaction.setProvider(PaymentProvider.CASH);
@@ -175,7 +176,9 @@ public class PaymentService {
         transaction.setReferenceCode(bill.getPaymentReferenceCode());
         transaction.setTransactionTime(LocalDateTime.now());
         transaction.setCreatedAt(LocalDateTime.now());
-        return transactionRepository.save(transaction);
+        PaymentTransaction saved = transactionRepository.save(transaction);
+        notifyPaymentConfirmed(bill);
+        return saved;
     }
 
     @Transactional(readOnly = true)
@@ -187,18 +190,20 @@ public class PaymentService {
             }
             return transactionRepository.findAll(pageable);
         }
-        Set<String> apartments = currentResidentApartments(username);
+        Long residentId = currentResidentId(username);
         if (from != null && to != null) {
-            return transactionRepository.findByBill_ApartmentNumberInAndTransactionTimeBetween(apartments, from, to, pageable);
+            return transactionRepository.findByBill_RepresentativeResidentIdAtIssueAndTransactionTimeBetween(
+                    residentId, from, to, pageable);
         }
-        return transactionRepository.findByBill_ApartmentNumberIn(apartments, pageable);
+        return transactionRepository.findByBill_RepresentativeResidentIdAtIssue(residentId, pageable);
     }
 
     @Transactional(readOnly = true)
     public PaymentTransaction getTransaction(Long transactionId, String username, boolean admin) {
         if (admin) return transactionRepository.findById(transactionId)
                 .orElseThrow(() -> new NoSuchElementException("Không tìm thấy giao dịch"));
-        return transactionRepository.findByIdAndBill_ApartmentNumberIn(transactionId, currentResidentApartments(username))
+        return transactionRepository.findByIdAndBill_RepresentativeResidentIdAtIssue(
+                        transactionId, currentResidentId(username))
                 .orElseThrow(() -> new NoSuchElementException("Không tìm thấy giao dịch"));
     }
 
@@ -211,26 +216,36 @@ public class PaymentService {
         }
         LocalDateTime fromTime = from == null ? null : from.atStartOfDay();
         LocalDateTime toTime = to == null ? null : to.plusDays(1).atStartOfDay().minusNanos(1);
-        long receivable = billService.getAllBills().stream()
+        List<Bill> billsInPeriod = billService.getAllBills().stream()
                 .filter(b -> b.getDueDate() != null)
                 .filter(b -> from == null || !b.getDueDate().isBefore(from))
                 .filter(b -> to == null || !b.getDueDate().isAfter(to))
+                .toList();
+        long receivable = billsInPeriod.stream().mapToLong(b -> Math.round(b.getAmount())).sum();
+        long invoiceOutstanding = billsInPeriod.stream()
+                .filter(b -> b.getStatus() == BillStatus.UNPAID)
                 .mapToLong(b -> Math.round(b.getAmount())).sum();
-        List<PaymentTransaction> successfulTransactions = transactionRepository.findAll().stream()
-                .filter(t -> t.getStatus() == PaymentTransactionStatus.SUCCESS && t.getTransactionTime() != null)
+        long invoiceCollected = billsInPeriod.stream()
+                .filter(b -> b.getStatus() == BillStatus.PAID)
+                .mapToLong(b -> Math.round(b.getAmount())).sum();
+        List<PaymentTransaction> successfulTransactions = transactionRepository
+                .findByStatus(PaymentTransactionStatus.SUCCESS).stream()
+                .filter(t -> t.getTransactionTime() != null)
                 .filter(t -> fromTime == null || !t.getTransactionTime().isBefore(fromTime))
                 .filter(t -> toTime == null || !t.getTransactionTime().isAfter(toTime))
                 .toList();
         long collected = successfulTransactions.stream()
                 .mapToLong(PaymentTransaction::getAmount).sum();
-        long outstanding = receivable - collected;
         Map<String, Object> result = new LinkedHashMap<>();
         result.put("fromDate", from);
         result.put("toDate", to);
-        result.put("invoiceDuePeriod", Map.of("receivable", receivable));
+        result.put("invoiceDuePeriod", Map.of(
+                "receivable", receivable,
+                "collected", invoiceCollected,
+                "outstanding", invoiceOutstanding));
         result.put("cashFlowTransactionPeriod", Map.of("collected", collected));
-        result.put("outstanding", outstanding);
-        result.put("collectionRate", receivable == 0 ? 0.0 : collected * 100.0 / receivable);
+        result.put("outstanding", invoiceOutstanding);
+        result.put("collectionRate", receivable == 0 ? 0.0 : invoiceCollected * 100.0 / receivable);
         return result;
     }
 
@@ -254,28 +269,39 @@ public class PaymentService {
     }
 
     private void requireCurrentResidentAccess(String username, Bill bill) {
-        currentResidentApartments(username);
-        throw new UnsupportedOperationException(
-                "Chưa thể cấp quyền thanh toán theo chủ hộ: dữ liệu hiện tại chưa phân biệt chủ hộ và thành viên thường");
+        Long representativeId = bill.getRepresentativeResidentIdAtIssue();
+        if (representativeId == null) {
+            throw new UnsupportedOperationException(
+                    "Hóa đơn chưa có thông tin đại diện tại thời điểm phát hành; cần đối soát trước khi thanh toán");
+        }
+        User user = userRepository.findByName(username);
+        if (user == null || user.getResidentId() == null) {
+            throw new AccessDeniedException("Tài khoản không có hồ sơ cư dân để thanh toán hóa đơn này");
+        }
+        boolean allowed = user.isResidentAccessRestricted()
+                ? userService.canRestrictedUserAccessBill(username, bill.getId())
+                : representativeId.equals(user.getResidentId());
+        if (!allowed) throw new AccessDeniedException("Chỉ đại diện được ghi trên hóa đơn mới được thanh toán hóa đơn này");
     }
 
     private void notifyPaymentConfirmed(Bill bill) {
-        Apartment apartment = apartmentRepository.findByApartmentNumber(bill.getApartmentNumber());
-        if (apartment == null || apartment.getResidentIds() == null) return;
-        for (Long residentId : apartment.getResidentIds()) {
-            notificationService.createNotification(residentId,
-                    "Đã ghi nhận thanh toán hóa đơn " + bill.getId(),
-                    "Xác nhận thanh toán", "/user/payment");
-        }
+        Long representativeId = bill.getRepresentativeResidentIdAtIssue();
+        if (representativeId == null) return;
+        notificationService.createNotification(representativeId,
+                "Đã ghi nhận thanh toán hóa đơn " + bill.getId(),
+                "Xác nhận thanh toán", "/user/payment");
     }
 
-    private Set<String> currentResidentApartments(String username) {
+    private Long currentResidentId(String username) {
         User user = userRepository.findByName(username);
-        if (user == null || user.getResidentId() == null) throw new SecurityException("Không tìm thấy cư dân hiện tại");
-        Resident resident = residentRepository.findByIdWithApartments(user.getResidentId())
-                .orElseThrow(() -> new SecurityException("Không tìm thấy cư dân hiện tại"));
-        if (resident.getApartmentNumbers() == null) return Set.of();
-        throw new UnsupportedOperationException(
-                "Chưa thể giới hạn lịch sử theo chủ hộ: dữ liệu hiện tại chưa phân biệt chủ hộ và thành viên thường");
+        if (user == null || user.getResidentId() == null) {
+            throw new AccessDeniedException("Không tìm thấy hồ sơ cư dân hiện tại");
+        }
+        return user.getResidentId();
+    }
+
+    private Bill findBillForUpdate(Long billId) {
+        return billRepository.findByIdForUpdate(billId)
+                .orElseThrow(() -> new NoSuchElementException("Không tìm thấy hóa đơn"));
     }
 }

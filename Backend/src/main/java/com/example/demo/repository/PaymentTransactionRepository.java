@@ -19,10 +19,17 @@ public interface PaymentTransactionRepository extends JpaRepository<PaymentTrans
 
     Optional<PaymentTransaction> findByIdAndBill_ApartmentNumberIn(Long id, Collection<String> apartmentNumbers);
 
+    Optional<PaymentTransaction> findByIdAndBill_RepresentativeResidentIdAtIssue(Long id, Long residentId);
+
     Page<PaymentTransaction> findByBill_ApartmentNumberIn(Collection<String> apartmentNumbers, Pageable pageable);
 
     Page<PaymentTransaction> findByBill_ApartmentNumberInAndTransactionTimeBetween(
             Collection<String> apartmentNumbers, LocalDateTime from, LocalDateTime to, Pageable pageable);
+
+    Page<PaymentTransaction> findByBill_RepresentativeResidentIdAtIssue(Long residentId, Pageable pageable);
+
+    Page<PaymentTransaction> findByBill_RepresentativeResidentIdAtIssueAndTransactionTimeBetween(
+            Long residentId, LocalDateTime from, LocalDateTime to, Pageable pageable);
 
     Page<PaymentTransaction> findByTransactionTimeBetween(LocalDateTime from, LocalDateTime to, Pageable pageable);
 
@@ -30,4 +37,6 @@ public interface PaymentTransactionRepository extends JpaRepository<PaymentTrans
 
     java.util.List<PaymentTransaction> findByStatusAndTransactionTimeBetween(
             PaymentTransactionStatus status, LocalDateTime from, LocalDateTime to);
+
+    java.util.List<PaymentTransaction> findByStatus(PaymentTransactionStatus status);
 }

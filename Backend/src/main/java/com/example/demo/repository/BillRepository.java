@@ -3,8 +3,10 @@ package com.example.demo.repository;
 import com.example.demo.entity.Bill;
 import com.example.demo.enums.BillStatus;
 import com.example.demo.enums.BillType;
+import jakarta.persistence.LockModeType;
 import jakarta.transaction.Transactional;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
@@ -17,6 +19,10 @@ import java.util.Set;
 
 @Repository
 public interface BillRepository extends JpaRepository<Bill, Long>, JpaSpecificationExecutor<Bill> {
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT b FROM Bill b WHERE b.id = :id")
+    java.util.Optional<Bill> findByIdForUpdate(@Param("id") Long id);
+
     Set<Bill> findByIdIn(Set<Long> billIds);
     
     List<Bill> findByStatus(BillStatus status);
