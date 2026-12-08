@@ -58,8 +58,13 @@ TV5 phê duyệt BD-01 đến BD-04 ngày 06/12/2026. Các owner liên quan còn
 | 2026-12-06 | INT-04A/B, rà và xử lý dependency | TV5 gỡ `sharp` khỏi manifest và lockfile Frontend. `npm audit` đầy đủ và `--omit=dev` cùng giảm 62 xuống 61 mục. Đã chạy `npm ci`, `npm ls`, build, Jest, smoke giao diện đăng nhập và Maven dependency tree với OSV. Build và smoke giao diện qua, Jest không có ca. Xem [báo cáo dependency](DEPENDENCY_SECURITY_REPORT.md) để biết kết quả theo từng phiên bản npm và phần chưa xác minh. Chờ TV5 review |
 | 2026-12-05 | TV2 — rà mô hình nghiệp vụ ERD và báo cáo phê duyệt | TV2 ghi nhận đã trao đổi với TV1, TV3, TV4 và TV5 về mô hình hộ, cư dân, lịch sử cư trú và nguyên tắc liên kết hóa đơn. TV2 cập nhật `docs/ERD.md` làm cơ sở lập kế hoạch triển khai. Xác nhận độc lập của các owner còn chờ đối chiếu. TV2 chưa xác minh schema MySQL, migration, API contract hoặc runtime, chưa sửa mã nguồn và chưa chạy build/test. |
 | 2026-12-06 | PR-02-FIX, xử lý xung đột nhật ký | TV5 xử lý hai vùng trong `docs/TASK_LOG.md` ở worktree riêng và ghi BD-01 đến BD-04 đã được TV5 phê duyệt. Kiểm tra Git gồm trạng thái index, marker, đối chiếu staged diff với `HEAD` và `MERGE_HEAD`, `git diff --check` và `git diff --cached --check`. Chờ TV5 duyệt bản xử lý và owner xác nhận thiết kế. Build và runtime không chạy trong lượt này. |
-
 | 2026-12-07 | PR-03-FINAL-FIX, TV5 | TV5 bổ sung bản sửa trên `5373f60` cho hủy lịch chuyển căn, đối soát hóa đơn chưa có đại diện trước khi ngừng tài khoản và quyền admin tại `mark-paid`. Sửa HouseholdService, UserService, repository, API quản trị và chuỗi bảo mật của các luồng này. Chạy `mvn clean package` với Java 17, Maven 3.9.9 và MySQL thử cô lập. Suite 27/27, gồm 10 ca tích hợp mới. API contract vẫn DRAFT, chờ TV1/TV3 xác nhận bản sửa. Tích hợp thanh toán thực tế tiếp tục thuộc TV4. [PR #3](https://github.com/tuyennt-hust/-BlueMoon/pull/3) |
+| 2026-12-08 | INT-SYNC và INT-06A, TV5 | TV5 đồng bộ thủ công từ `add752d` đến `8e0b069`. Preflight xác nhận working tree sạch và `origin/main` (`3bc9942`) là tổ tiên của HEAD. Cập nhật `docs/API_CONTRACT.md` (Household và hợp đồng phí DRAFT), `docs/TEST_PLAN.md` (T06-01 đến T06-07) và nhật ký này. Kiểm tra bằng `git diff --check`, `git diff --stat` và `git status --short`. Chưa tạo schema hoặc kiểm thử runtime. Chờ TV5 nghiệm thu tài liệu và TV2–TV3 chốt các quyết định còn mở. |
+
+### Finding INT-06A chờ TV2 xác nhận
+
+- `HouseholdService.statusFor` tại `a9a7fb7` có thể ánh xạ `occupancyType = null` của hộ đang cư trú thành `OCCUPIED`. TV2 xác nhận cách xử lý dữ liệu legacy trước khi dùng trạng thái này trong tích hợp phí.
+- `docs/members/tv2/DECISIONS.md` còn một mục chờ xác nhận dùng khóa cũ theo `householdId`. TV2 đối chiếu và đồng bộ mục đó với `TRANS-07` và `APT-02`, dùng `apartmentId + period + feeCode`.
 
 ## Cách cập nhật
 

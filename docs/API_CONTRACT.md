@@ -39,8 +39,31 @@ Rà thêm khi tích hợp các luồng cũ gồm `GET /admin/home`, `GET/POST /a
 
 ## Quyết định chờ duyệt
 
+### INT-06A — Household API (DRAFT, TV2 duyệt)
+
+Đối chiếu tĩnh tại `origin/feat/tv2/residence-transition` (`a9a7fb7`). Các trường mới trong DTO thuộc nhánh TV2, chưa merge vào `main` và chưa được TV5 kiểm thử runtime.
+
+| Method và đường dẫn | Request | Phản hồi |
+|---|---|---|
+| `POST /api/admin/households` | `CreateHouseholdRequest` | HTTP 201, `HouseholdResponse` |
+| `GET /api/admin/apartments/{apartmentId}/households` | `apartmentId` trên đường dẫn | Danh sách `HouseholdResponse` |
+
+- `CreateHouseholdRequest` bắt buộc có `apartmentId`, `headResidentId`, `startDate` (`LocalDate`) và `residenceType`. `previousMembershipId` và `occupancyType` là tùy chọn.
+- `HouseholdResponse` gồm `id`, `apartmentId`, `occupancyType`, `startDate`, `endDate`.
+- `residenceType` là loại cư trú của thành viên. `occupancyType` là hình thức ở của hộ, gồm `OWNER_OCCUPIED` (chủ ở) và `RENTAL` (thuê). Khi tạo hộ, thiếu `occupancyType` hoặc truyền `null` thì mặc định `OWNER_OCCUPIED`. Dữ liệu lịch sử cần đối soát riêng, không suy diễn theo mặc định của request tạo mới.
+- Các mã lỗi nghiệp vụ đã quan sát qua đối chiếu tĩnh gồm HTTP 400, 403, 404 và 409. Điều kiện và payload lỗi đầy đủ còn chờ TV2 xác nhận.
+
+### INT-06A — Tích hợp TV2–TV3 (DRAFT)
+
+- Theo `TRANS-07` và `APT-02`, giao diện dự kiến là `InitialFeeService.ensureInitialFees(householdId, effectiveFrom)`. TV2 truyền ngày cư trú có hiệu lực khi căn chuyển từ 0 sang 1 hộ cư trú có hiệu lực.
+- Với phí bắt buộc theo căn và kỳ, khóa chống trùng DB là `apartmentId + period + feeCode`. Retry chỉ tạo hóa đơn còn thiếu và giữ nguyên hóa đơn đã có. Đóng góp tự nguyện phân biệt theo đợt. Hộ không tham gia không bị ghi công nợ bắt buộc.
+- **OPEN DECISION (TV2–TV3).** Xác định hộ chịu phí khi hai hộ lần lượt ở cùng căn trong cùng kỳ, ngày chốt phí và cách phân bổ, phí thuê giữa kỳ, phát hành muộn cho hộ đã rời đi và đối soát `occupancyType` lịch sử.
+- **DRAFT / PENDING OWNER (TV3, phối hợp TV2 và TV5).** Chờ chốt nguồn dữ liệu tham chiếu căn hộ/hộ, đơn giá và quy tắc kỳ thu. Endpoint và payload của loại khoản thu, đợt thu, tạo hóa đơn hàng loạt và truy vấn hóa đơn theo hộ cũng chờ chốt.
+- **Phạm vi.** V1 gồm phí quản lý, phí dịch vụ, đóng góp tự nguyện và các chức năng bắt buộc của đề bài. V2 gồm gửi xe và thu hộ điện, nước, internet. Phí ô tô là 1.200.000 VNĐ/xe/tháng. SePay thực tế là phần mở rộng đã thống nhất. Phí thuê thuộc nghiệp vụ bổ sung cho `RENTAL`. [Nhật ký](TASK_LOG.md) · [Checklist học phần](COURSE_CHECKLIST.md)
+
+### Các điểm chờ khác
+
 - **TV1–2.** Role ở JWT và DB, quyền theo căn hộ, quyền quản trị, vòng đời phiên, trường hồ sơ được phép trả/sửa và cách biểu diễn các ID.
-- **TV2–3.** Nguồn dữ liệu của khóa căn hộ/hộ, đơn giá, kỳ thu, khóa chống trùng, trường và hành vi của API tạo hóa đơn hàng loạt.
 - **TV3–4.** Mã tham chiếu, kiểu dữ liệu tiền, danh sách trạng thái, quyền xác nhận tay, dữ liệu đầu vào/đầu ra của lịch sử và thống kê.
 - **TV1, TV3–5.** Method/URL webhook, cách xác minh theo nhà cung cấp, khóa giao dịch duy nhất, cách xử lý giao dịch lặp/lệch và trạng thái trả về.
 - **TV5 và mọi chủ API.** Base URL và prefix `/api`, hành vi lỗi, cấu trúc phân trang/lọc, timezone, việc dùng API client chung, và chốt tương thích cho consumer đã có.
