@@ -1,5 +1,9 @@
 package com.example.demo.service;
 
+import java.time.YearMonth;
+import jakarta.persistence.PersistenceContext;
+import jakarta.persistence.LockModeType;
+import jakarta.persistence.EntityManager;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
@@ -17,6 +21,7 @@ import org.springframework.transaction.annotation.Transactional;
 import com.example.demo.dto.BillDTO;
 import com.example.demo.enums.BillStatus;
 import com.example.demo.enums.BillType;
+import com.example.demo.enums.PaymentMethod;
 import com.example.demo.repository.ApartmentRepository;
 import com.example.demo.repository.BillRepository;
 import com.example.demo.repository.HouseholdRepository;
@@ -41,15 +46,23 @@ public class BillService {
     // private SepayQrService sepayQrService;
     @Autowired
     private ApartmentFeeUnitService apartmentFeeUnitService;
+    @Autowired(required = false)
+    private BillTransactionLookup billTransactionLookup;
 
     public List<Bill> getAllBills() {
         return billRepository.findAll();
     }
+    public List<Bill> findIssuedBills(Long householdId, String apartmentNumber) {
+        if (householdId == null && apartmentNumber == null) return getAllBills();
+        if (householdId == null) return billRepository.findByApartmentNumber(apartmentNumber);
+        if (apartmentNumber == null) return billRepository.findByHouseholdId(householdId);
+        return billRepository.findByHouseholdIdAndApartmentNumber(householdId, apartmentNumber);
+    }
+
     public Bill getBillById(Long id) {
         return billRepository.findById(id).orElse(null);
     }
     public Bill save(Bill bill) { return billRepository.save(bill); }
-    public void deleteBillById(Long id) { billRepository.deleteById(id); }
 
     public List<Bill> filterBills(Map<String, Object> filterParams) {
         String filterLogic = (String) filterParams.getOrDefault("filterLogic", "AND");
@@ -182,7 +195,18 @@ public class BillService {
     }
 
     @Transactional
-    public void saveBill(BillDTO billDTO) {
+    public boolean saveBill(BillDTO billDTO) {
+        return issueBill(billDTO, true);
+    }
+
+    private void validateWholeVndAmount(Double amount) {
+        if (amount == null || !Double.isFinite(amount) || amount < 1d || Math.floor(amount) != amount) {
+            throw new IllegalArgumentException("Số tiền phải là số nguyên dương (VNĐ)");
+        }
+    }
+
+    private boolean issueBill(BillDTO billDTO, boolean requireHouseholdSnapshot) {
+        validateWholeVndAmount(billDTO.getAmount());
         Bill bill = new Bill();
         bill.setApartmentNumber(billDTO.getApartmentNumber());
         bill.setAmount(billDTO.getAmount());
@@ -190,8 +214,30 @@ public class BillService {
         bill.setDueDate(billDTO.getDueDate());
         bill.setDescription(billDTO.getDescription());
         bill.setStatus(BillStatus.UNPAID);
-        snapshotHouseholdRepresentative(bill);
-        
+        if (billDTO.getBillType() == BillType.FIXED_COST || billDTO.getBillType() == BillType.SERVICE_COST) {
+            var period = billDTO.getBillingPeriod() == null ? YearMonth.now() : billDTO.getBillingPeriod();
+            String code = billDTO.getBillType() == BillType.FIXED_COST ? "QL" : "DV";
+            if (!preparePeriodicBill(bill, period, code, requireHouseholdSnapshot)) return false;
+        } else if (billDTO.getBillType() == BillType.CONTRIBUTION) {
+            if (!billDTO.isParticipationConfirmed() || billDTO.getHouseholdId() == null
+                    || billDTO.getCampaignId() == null || !billDTO.getCampaignId().matches("[A-Za-z0-9_-]{1,64}")) {
+                throw new IllegalArgumentException("Cần mã đợt và xác nhận hộ tham gia đóng góp");
+            }
+            Household payer = householdRepository.findByIdForUpdate(billDTO.getHouseholdId())
+                    .orElseThrow(() -> new IllegalArgumentException("Không tìm thấy hộ tham gia"));
+            if (!payer.getApartment().getApartmentNumber().equals(bill.getApartmentNumber())) {
+                throw new IllegalArgumentException("Hộ tham gia không thuộc căn hộ này");
+            }
+            if (billRepository.existsByHouseholdIdAndCampaignId(payer.getId(), billDTO.getCampaignId())) return false;
+            var head = representativeHistoryRepository.findCurrent(payer.getId(), bill.getCreatedAt())
+                    .orElseThrow(() -> new IllegalArgumentException("Cần đối soát đại diện của hộ tham gia"));
+            bill.setHouseholdId(payer.getId());
+            bill.setRepresentativeResidentIdAtIssue(head.getResident().getId());
+            bill.setCampaignId(billDTO.getCampaignId());
+        } else {
+            snapshotHouseholdRepresentative(bill);
+        }
+
         billRepository.save(bill);
         String timestamp = LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyyMMddHHmmss"));
         String billId = (bill.getId() != null) ? bill.getId().toString() : "NEW";
@@ -220,8 +266,46 @@ public class BillService {
             apartment.setBillIds(billIds);
             apartmentRepository.save(apartment);
         }
+        return true;
     }
 
+    @PersistenceContext
+    private EntityManager entityManager;
+
+    @Autowired
+    private ManagementFeePayer managementFeePayer;
+
+    private boolean preparePeriodicBill(Bill bill, YearMonth period, String feeCode, boolean requireHouseholdSnapshot) {
+        Apartment apartment = entityManager.createQuery(
+                        "select a from Apartment a where a.apartmentNumber = :number", Apartment.class)
+                .setParameter("number", bill.getApartmentNumber())
+                .setLockMode(LockModeType.PESSIMISTIC_WRITE)
+                .getResultList().stream().findFirst()
+                .orElseThrow(() -> new IllegalArgumentException("Không tìm thấy căn hộ"));
+        if (billRepository.existsByIssueApartmentIdAndBillingPeriodAndFeeCode(
+                apartment.getId(), period.toString(), feeCode)) return false;
+
+        bill.setIssueApartmentId(apartment.getId());
+        bill.setBillingPeriod(period.toString());
+        bill.setFeeCode(feeCode);
+        var payerId = managementFeePayer.findHouseholdId(apartment.getId(), period);
+        if (payerId.isEmpty()) {
+            // Legacy resident import may precede household creation. Never assign it to a later household.
+            if (!requireHouseholdSnapshot) return true;
+            throw new IllegalArgumentException("Không có hộ chịu phí trong kỳ");
+        }
+        Household payer = householdRepository.findById(payerId.get()).orElseThrow();
+        LocalDate cutoff = payer.getStartDate().isAfter(period.atDay(1)) ? payer.getStartDate() : period.atDay(1);
+        // Avoid LocalTime.MAX (.999999999) which MySQL DATETIME(6) rounds up to midnight of cutoff + 1 day.
+        var head = representativeHistoryRepository.findCurrent(payer.getId(), cutoff.atTime(23, 59, 59));
+        bill.setHouseholdId(payer.getId());
+        if (head.isEmpty()) {
+            if (!requireHouseholdSnapshot) return true;
+            throw new IllegalArgumentException("Cần đối soát đại diện của hộ chịu phí");
+        }
+        bill.setRepresentativeResidentIdAtIssue(head.get().getResident().getId());
+        return true;
+    }
     // public void saveParkingBill(ParkingRental rental) {
     //     Bill bill = new Bill();
     //     bill.setApartmentNumber(rental.getApartment().getApartmentNumber());
@@ -273,7 +357,23 @@ public class BillService {
     //     }
     // }
 
+    @Transactional
     public void saveApartmentBill(Apartment apartment, String message, Long fee) {
+        // Existing resident-import callers pass these two labels, not a fee code or period.
+        String number = apartment.getApartmentNumber();
+        boolean management = message.equals("phí quản lý căn hộ" + number);
+        boolean service = message.equals("phí dịch vụ căn hộ" + number);
+        if (management || service) {
+            var item = new BillDTO();
+            item.setApartmentNumber(number);
+            item.setBillType(management ? BillType.FIXED_COST : BillType.SERVICE_COST);
+            item.setBillingPeriod(YearMonth.now());
+            item.setDescription(message);
+            item.setDueDate(LocalDate.now().plusDays(10));
+            item.setAmount(apartment.getArea() * fee);
+            issueBill(item, false);
+            return;
+        }
         Bill bill = new Bill();
 
         bill.setApartmentNumber(apartment.getApartmentNumber());
@@ -336,15 +436,45 @@ public class BillService {
         });
     }
 
+    public boolean hasPaymentHistory(Bill bill) {
+        if (bill == null) {
+            return false;
+        }
+        if (bill.isPaid()) {
+            return true;
+        }
+        if (bill.getTransactionId() != null && !bill.getTransactionId().isBlank()) {
+            return true;
+        }
+        return bill.getId() != null
+                && billTransactionLookup != null
+                && billTransactionLookup.hasRecordedTransactions(bill.getId());
+    }
+
     @Transactional
-    public void updateBill(Bill bill) {
-        billRepository.updateBill(bill.getId(), bill.getApartmentNumber(), bill.getBillType(), bill.getAmount(), bill.getDueDate(), bill.getDescription(), bill.getStatus());
+    public void updateBill(Long id, BillDTO bill) {
+        validateWholeVndAmount(bill.getAmount());
+        Bill existing = billRepository.findByIdForUpdate(id)
+                .orElseThrow(() -> new IllegalArgumentException("Không tìm thấy hóa đơn"));
+        if (existing.isCancelled()) {
+            throw new IllegalStateException("Không thể sửa hóa đơn đã hủy");
+        }
+        if (hasPaymentHistory(existing)) {
+            throw new IllegalStateException("Không thể sửa hóa đơn đã thanh toán hoặc đã phát sinh giao dịch");
+        }
+        billRepository.updateBill(id, bill.getBillType(), bill.getAmount(), bill.getDueDate(), bill.getDescription());
     }
 
     @Transactional
     public void deleteBill(Long id) {
-        Bill bill = billRepository.findById(id).orElse(null);
+        Bill bill = billRepository.findByIdForUpdate(id).orElse(null);
         if (bill != null) {
+            if (bill.isCancelled()) {
+                throw new IllegalStateException("Không thể xóa hóa đơn đã hủy; giữ lại để đối soát");
+            }
+            if (hasPaymentHistory(bill)) {
+                throw new IllegalStateException("Không thể xóa hóa đơn đã thanh toán hoặc đã phát sinh giao dịch");
+            }
             Apartment apartment = apartmentRepository.findByApartmentNumber(bill.getApartmentNumber());
             if (apartment != null) {
                 Set<Long> billIds = apartment.getBillIds();
@@ -356,6 +486,26 @@ public class BillService {
             }
             billRepository.deleteById(id);
         }
+    }
+
+    @Transactional
+    public Bill cancelBill(Long billId) {
+        Bill bill = billRepository.findByIdForUpdate(billId)
+                .orElseThrow(() -> new IllegalArgumentException("Không tìm thấy hóa đơn"));
+        if (bill.isPaid()) {
+            throw new IllegalStateException("Không thể hủy hóa đơn đã thanh toán");
+        }
+        if (bill.isCancelled()) {
+            throw new IllegalStateException("Hóa đơn đã bị hủy trước đó");
+        }
+        boolean hasSuccessTx = (bill.getTransactionId() != null && !bill.getTransactionId().isBlank())
+                || (billTransactionLookup != null && billTransactionLookup.hasSuccessfulTransaction(bill.getId()));
+        if (hasSuccessTx) {
+            throw new IllegalStateException("Không thể hủy hóa đơn đã có giao dịch thanh toán thành công");
+        }
+        bill.setStatus(BillStatus.CANCELLED);
+        billRepository.save(bill);
+        return bill;
     }
 
     public Set<Bill> findByIdIn(Set<Long> billIds) {
@@ -393,13 +543,15 @@ public class BillService {
     }
 
     private void sendBillNotification(Bill bill) {
-        Apartment apartment = apartmentRepository.findByApartmentNumber(bill.getApartmentNumber());
-        if (apartment == null || apartment.getResidentIds() == null || apartment.getResidentIds().isEmpty()) {
-            return;
+        if (bill.getFeeCode() != null && bill.getRepresentativeResidentIdAtIssue() == null) return;
+        List<Resident> residents;
+        if (bill.getRepresentativeResidentIdAtIssue() != null) {
+            residents = residentRepository.findAllById(List.of(bill.getRepresentativeResidentIdAtIssue()));
+        } else {
+            Apartment apartment = apartmentRepository.findByApartmentNumber(bill.getApartmentNumber());
+            if (apartment == null || apartment.getResidentIds() == null) return;
+            residents = residentRepository.findAllById(apartment.getResidentIds());
         }
-
-        List<Resident> residents = residentRepository.findAllById(apartment.getResidentIds());
-
         String notificationMessage = String.format(
                 "Hóa đơn %s mới cho căn hộ %s. Số tiền: %,.0f VNĐ. Hạn thanh toán: %s",
                 bill.getBillType(),
@@ -425,6 +577,9 @@ public class BillService {
         
         if (bill.isPaid()) {
             throw new RuntimeException("Hóa đơn đã được thanh toán, không thể tạo lại mã QR");
+        }
+        if (bill.isCancelled()) {
+            throw new IllegalStateException("Hóa đơn đã bị hủy, không thể tạo lại mã QR");
         }
         
         try {
@@ -456,12 +611,22 @@ public class BillService {
     }
 
     public void sendPaymentConfirmation(Bill bill) {
-        Apartment apartment = apartmentRepository.findByApartmentNumber(bill.getApartmentNumber());
-        if (apartment == null || apartment.getResidentIds() == null || apartment.getResidentIds().isEmpty()) {
+        if (bill.getFeeCode() != null && bill.getRepresentativeResidentIdAtIssue() == null) {
             return;
         }
-        
-        List<Resident> residents = residentRepository.findAllById(apartment.getResidentIds());
+        List<Resident> residents;
+        if (bill.getRepresentativeResidentIdAtIssue() != null) {
+            residents = residentRepository.findAllById(List.of(bill.getRepresentativeResidentIdAtIssue()));
+        } else {
+            Apartment apartment = apartmentRepository.findByApartmentNumber(bill.getApartmentNumber());
+            if (apartment == null || apartment.getResidentIds() == null || apartment.getResidentIds().isEmpty()) {
+                return;
+            }
+            residents = residentRepository.findAllById(apartment.getResidentIds());
+        }
+        if (residents.isEmpty()) {
+            return;
+        }
         
         String notificationMessage = String.format(
                 "Thanh toán thành công! Hóa đơn %s cho căn hộ %s đã được thanh toán. Số tiền: %,.0f VNĐ.",
@@ -481,38 +646,43 @@ public class BillService {
     }
 
     @Transactional
-    public Bill confirmPayment(Long billId, String username, boolean isAdmin) {
-        if (!isAdmin) {
-            throw new RuntimeException("Chỉ admin mới có quyền xác nhận thanh toán thủ công");
+    public Bill settleBill(Long billId, PaymentMethod paymentMethod, String transactionId, String actor) {
+        if (paymentMethod == null) {
+            throw new IllegalArgumentException("Phương thức thanh toán không được để trống");
         }
-        
-        Bill bill = billRepository.findById(billId)
-            .orElseThrow(() -> new RuntimeException("Không tìm thấy hóa đơn"));
-        
+
+        Bill bill = billRepository.findByIdForUpdate(billId)
+            .orElseThrow(() -> new IllegalArgumentException("Không tìm thấy hóa đơn"));
+
         if (bill.isPaid()) {
-            throw new RuntimeException("Hóa đơn đã được thanh toán");
+            throw new IllegalStateException("Hóa đơn đã được thanh toán");
         }
-        
-        // Kiểm tra trạng thái thanh toán thực tế trên SePay (maybe ko can thiet :))
-        // try {
-        //     boolean isPaid = checkPaymentStatusOnSepay(bill);
-        //     if (!isPaid) {
-        //         throw new RuntimeException("Không tìm thấy giao dịch thanh toán cho hóa đơn này trên SePay");
-        //     }
-        // } catch (Exception e) {
-        //     throw new RuntimeException("Lỗi khi kiểm tra thanh toán: " + e.getMessage());
-        // }
+        if (bill.isCancelled()) {
+            throw new IllegalStateException("Không thể thanh toán hóa đơn đã hủy");
+        }
 
         bill.setStatus(BillStatus.PAID);
+        bill.setPaymentMethod(paymentMethod);
+        if (transactionId != null && !transactionId.isBlank()) {
+            bill.setTransactionId(transactionId.trim());
+        }
         bill.setPaymentError(null);
         bill.setLastCheckTime(LocalDateTime.now());
         billRepository.save(bill);
-        
-        System.out.println("Admin " + username + " đã xác nhận thanh toán cho hóa đơn ID: " + billId);
-        
+
+        System.out.println("Tác nhân " + actor + " đã tất toán hóa đơn ID: " + billId + " qua " + paymentMethod);
+
         sendPaymentConfirmation(bill);
-        
+
         return bill;
+    }
+
+    @Transactional
+    public Bill confirmPayment(Long billId, String username, boolean isAdmin) {
+        if (!isAdmin) {
+            throw new SecurityException("Chỉ admin mới có quyền xác nhận thanh toán thủ công");
+        }
+        return settleBill(billId, PaymentMethod.CASH, null, username);
     }
     
     private boolean checkPaymentStatusOnSepay(Bill bill) {
@@ -559,13 +729,8 @@ public class BillService {
         System.out.println("Đang gửi nhắc nhở thanh toán cho " + billsWithDueDateApproaching.size() + " hóa đơn có hạn thanh toán vào " + reminderDate);
         
         for (Bill bill : billsWithDueDateApproaching) {
-            Apartment apartment = apartmentRepository.findByApartmentNumber(bill.getApartmentNumber());
-            if (apartment == null || apartment.getResidentIds() == null || apartment.getResidentIds().isEmpty()) {
-                continue;
-            }
-            
-            Set<Long> residentIds = apartment.getResidentIds();
-            if (residentIds != null && !residentIds.isEmpty()) {
+            Long recipient = bill.getRepresentativeResidentIdAtIssue();
+            if (recipient == null) continue;
                 String reminderMessage = String.format(
                         "NHẮC NHỞ THANH TOÁN: Hóa đơn %s cho căn hộ %s sắp đến hạn. " +
                         "Số tiền: %,.0f VNĐ. Hạn thanh toán: %s. Vui lòng thanh toán đúng hạn!",
@@ -575,16 +740,10 @@ public class BillService {
                         bill.getDueDate().format(DateTimeFormatter.ofPattern("dd/MM/yyyy"))
                 );
                 
-                for (Long residentId : residentIds) {
-                    notificationService.createNotification(residentId, reminderMessage,
-                            "Bill: " + bill.getDescription(), "/bills/" + bill.getId() + "/payment");
-                }
-                
-                System.out.println("Đã gửi nhắc nhở thanh toán cho hóa đơn ID: " + bill.getId());
-            }
+            notificationService.createNotification(recipient, reminderMessage,
+                    "Bill: " + bill.getDescription(), "/bills/" + bill.getId() + "/payment");
         }
     }
-
     public List<Bill> findByApartmentNumberAndStatus(String apartmentNumber, BillStatus billStatus) {
         return billRepository.findByApartmentNumberAndStatus(apartmentNumber, billStatus);
     }

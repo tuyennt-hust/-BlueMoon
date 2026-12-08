@@ -332,6 +332,11 @@ import {
           return;
         }
   
+        if (response.status === 409 && rawData === "ALREADY_EXISTS") {
+          setError(["Hóa đơn đã tồn tại; dữ liệu cũ được giữ nguyên."]);
+          return;
+        }
+
         let data;
         try {
           data = JSON.parse(rawData);
