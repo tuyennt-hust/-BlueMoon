@@ -73,22 +73,22 @@ Kiểm tra bảng đầy đủ trong [`docs/FILE_OWNERSHIP.md`](../../FILE_OWNER
 | 4 | Phối hợp API và lưu hóa đơn theo hộ/thời kỳ | Giữ hành vi hóa đơn, thanh toán và quyền truy cập tương thích | PR #3 đã merge; luồng nhắc hạn và thanh toán thực tế còn cần TV3/TV4 rà soát |
 | 5 | Chọn cách chuyển dữ liệu hiện có | Chỉ chuyển cặp liên kết cũ khớp ở hai phía; admin xác nhận đại diện; dùng ngày chuyển đổi làm mốc theo dõi, không coi là ngày chuyển đến thật; giữ liên kết cũ trong giai đoạn tương thích | Nguyên tắc được nhóm đồng ý ngày 2026-12-07; chưa chạy trên DB |
 | 6 | Sửa lỗi review PR #3 | Lịch sử đại diện, khóa chống hộ chồng lấn/yêu cầu trùng, nối lịch chuyển căn rõ ràng, xóa tài khoản an toàn với hồ sơ lịch sử | Đã merge vào `main`; nhật ký nhóm ghi suite 27/27 tại commit hoàn thiện PR. Đây là kết quả của nhóm, không phải test mới chạy tại local trong lượt này |
-| 7 | Kiểm tra luồng căn hộ/cư dân bằng dữ liệu giả | Ghi kết quả thêm/sửa/lọc căn hộ, liên kết hộ và lịch sử chuyển căn | Chưa chạy lại tại local. Máy hiện không tìm thấy Docker/MySQL; cần DB thử riêng cho kiểm tra tích hợp |
-| 8 | Lập thứ tự chuyển các luồng đọc/ghi sang Household | Chuyển thay đổi nơi cư trú sang API hộ; giữ liên kết cũ tới khi từng consumer được chuyển | Nguyên tắc được nhóm đồng ý ngày 2026-12-07; cần TV1/TV3/TV5 phối hợp theo từng file SHARED |
-| 9 | Nối tạo hộ đầu tiên với phát sinh phí | Một lần tạo phí có chống trùng khi hộ đầu tiên bắt đầu cư trú; thêm thành viên không gọi lại cơ chế đó | Nguyên tắc được nhóm đồng ý ngày 2026-12-07; TV3 cần xác nhận interface và điều kiện trước khi tích hợp |
-| 10 | Báo cáo đối soát trước migration | Báo cặp liên kết khớp/lệch theo hai phía, chỉ đọc; admin xác nhận đại diện trước khi dùng API hiện có tạo hộ/thành viên | TV5 phụ trách báo cáo; chưa có database local để chạy và đối chiếu kết quả |
+| 7 | Kiểm tra luồng căn hộ/cư dân bằng dữ liệu giả | Ghi kết quả thêm/sửa/lọc căn hộ, liên kết hộ và lịch sử chuyển căn | Chưa chạy runtime trong lượt hiện tại. Lệnh tìm Docker/MySQL không thấy công cụ; cần DB thử riêng. Lệnh `mvn -DskipTests compile` sau đồng bộ `main` trả `BUILD SUCCESS`, nhưng Maven báo các class đã up-to-date nên không biên dịch lại source; runtime/test chưa chạy |
+| 8 | Lập thứ tự chuyển các luồng đọc/ghi sang Household | Chuyển thay đổi nơi cư trú sang API hộ; giữ liên kết cũ tới khi từng consumer được chuyển | Nguyên tắc chuyển đổi đã thống nhất ngày 2026-12-07; triển khai ở controller/service `SHARED` cần TV1, TV3 và TV5 rà từng consumer trước |
+| 9 | Đồng bộ trạng thái căn và nối hộ mới với phát sinh phí | Scheduler TV2 đồng bộ `ApartmentStatus` hằng ngày theo hộ có hiệu lực; khi TV3 bàn giao service, xử lý hộ `PENDING` và gọi idempotent | `SchedulingConfig` và tác vụ đồng bộ trạng thái đã có, mặc định tắt; chưa bật vì `BillService.sendPaymentReminders` có nguy cơ nhắc người mới về hóa đơn cũ. TV3 chưa bàn giao `InitialFeeService`/T06, chưa chốt kỳ chưa mở và cách biểu diễn pending/lỗi. Chờ TV3/TV5 xác nhận trước tích hợp |
+| 10 | Báo cáo đối soát trước migration | Báo cặp liên kết cũ khớp/lệch theo hai phía; admin xác nhận đại diện trước khi dùng API hiện có tạo hộ/thành viên | TV5 phụ trách báo cáo chỉ đọc; TV2 chưa chạy trên database vì chưa có DB thử local |
 | 11 | Xem lịch sử hộ trên giao diện admin | Giao diện đọc lịch sử hộ/thành viên | Tạm dừng theo yêu cầu TV2 tập trung backend; không có thay đổi frontend nào được giữ lại |
-| 12 | Sửa validation backend cho dữ liệu căn hộ | Constraints đúng kiểu dữ liệu và kiểm tra số căn hộ không gọi nhầm validator tên tài khoản | Đã sửa constraints, thêm validator riêng và bật `@Valid` cho endpoint tạo căn hộ sau khi TV1/TV3 xác nhận. Endpoint sửa giữ nguyên. Compile bằng JDK 17/Maven 3.9.9 thành công ngày 2026-12-07; chưa chạy test. |
+| 12 | Sửa validation backend cho dữ liệu căn hộ | Constraints đúng kiểu dữ liệu và kiểm tra số căn hộ không gọi nhầm validator tên tài khoản | Đã sửa constraints, thêm validator riêng và bật `@Valid` cho endpoint tạo/sửa căn hộ; dùng ID căn hộ ổn định và kiểm tra trùng số căn. Commit `a9a7fb7`; compile bằng JDK 17/Maven 3.9.9 thành công ngày 2026-12-07, chưa chạy test tích hợp. |
 
 ## 6. Các việc phối hợp kỹ thuật còn lại
 
 Mô hình nghiệp vụ đã được duyệt; các điểm dưới đây là bước phối hợp kỹ thuật trước khi triển khai, không phải yêu cầu duyệt lại mô hình:
 
-1. TV3/TV4/TV5 rà việc nhắc hạn hóa đơn: hiện `BillService.sendPaymentReminders` lấy cư dân hiện tại qua căn hộ, có thể nhắc người mới về hóa đơn cũ.
+1. TV3/TV4/TV5 rà việc nhắc hạn hóa đơn: hiện `BillService.sendPaymentReminders` lấy cư dân hiện tại qua căn hộ, có thể nhắc người mới về hóa đơn cũ. Chưa thay đổi vì liên quan quyền, người nhận và dữ liệu hóa đơn của các module khác.
 2. TV5 cùng TV2 xác định cách chạy đối soát chỉ đọc, báo cặp liên kết lệch và rà FK/index/validation; dùng ngày chuyển đổi làm mốc theo dõi, không backfill ngày chuyển đến hay hóa đơn cũ thiếu căn cứ.
-3. TV3 xác nhận ý nghĩa `ApartmentStatus.RENT` và ảnh hưởng phí khi tạm vắng trước khi thay logic phí.
+3. TV3 đã xác nhận `RENT` là hộ thuê; phí dịch vụ/quản lý áp dụng cho cả chủ ở và hộ thuê, phí thuê chỉ áp dụng cho `RENTAL`. Tạm vắng không tự kết thúc cư trú. Quy tắc phí khi đổi hộ giữa kỳ vẫn chờ TV3 xác nhận.
 4. TV1/TV2/TV5 chuyển màn hình/API cập nhật cư dân khỏi việc sửa trực tiếp `apartmentNumbers`; nơi cư trú mới phải qua luồng hộ/thành viên có ngày hiệu lực.
-5. TV3 cung cấp interface phát sinh phí có khóa chống trùng theo `householdId`, loại phí và kỳ thu; TV2 chỉ tích hợp sau khi owner xác nhận.
+5. TV3 cung cấp `InitialFeeService.ensureInitialFees(householdId, effectiveFrom)` cùng T06. Khóa TV3 xác nhận cho phí tính theo căn/kỳ là `apartmentId + period + feeCode`; TV2 chỉ tích hợp sau khi service sẵn sàng và trạng thái chờ/lỗi đã được xác định.
 6. Thống nhất thứ tự chuyển từng consumer và thời điểm ngừng ghi liên kết cũ; không xóa liên kết cũ trước khi hoàn tất chuyển đổi.
 
 PR #3 đã xử lý các lỗi review về lịch sử cư trú, đổi đại diện và tài khoản có hóa đơn; các mục này không còn là đầu việc sửa PR #3. Các nguyên tắc chuyển đổi ở mục 5 được nhóm đồng ý ngày 2026-12-07, nhưng chi tiết migration và interface phí vẫn cần owner rà soát.
@@ -119,3 +119,11 @@ Lần kiểm tra ngày 2026-12-07 thấy JDK 17 tại `C:\Program Files\Eclipse 
 - [Kế hoạch kiểm thử](../../TEST_PLAN.md)
 - [Nhật ký công việc](../../TASK_LOG.md)
 - [Hướng dẫn chạy local](../../../LOCAL_SETUP.md)
+
+## 9. Bổ sung theo xác nhận TV5 (2026-12-08)
+
+- Đã thêm `InitialFeeStatus` và `Household.initialFeeStatus` nullable; hộ mới bắt đầu ở `PENDING`, dữ liệu legacy để `NULL`. Chỉ đổi sang `COMPLETED` sau khi TV3 tạo hoặc xác minh đủ phí.
+- Đã thêm `SchedulingConfig` bật/tắt bằng `bluemoon.scheduling.enabled` (mặc định `false`), timezone `Asia/Ho_Chi_Minh`, và lịch hằng ngày đồng bộ `ApartmentStatus` theo hộ có hiệu lực.
+- Không suy diễn `occupancyType = NULL`; scheduler giữ nguyên trạng thái căn hộ để chờ đối soát. Chưa bật lịch toàn hệ thống hay tích hợp phí trước khi TV3 sửa nhắc hóa đơn lịch sử và bàn giao `InitialFeeService` cùng quy tắc hoàn tất.
+- Còn cần TV1/TV3 thống nhất cách bảo vệ liên kết legacy và hóa đơn snapshot khi đổi số căn hộ; TV4 xác nhận thanh toán liên kết qua Bill. Không sửa contract/migration đang DRAFT.
+- Unit test mục tiêu: 12/12 PASS (`HouseholdServiceTest`, `HouseholdEffectiveDateSchedulerTest`, `SchedulingConfigTest`); `git diff --check` sạch. Chưa kiểm tra integration MySQL do môi trường DB local chưa sẵn sàng.

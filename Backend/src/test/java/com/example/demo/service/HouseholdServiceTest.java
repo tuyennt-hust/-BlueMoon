@@ -7,6 +7,8 @@ import com.example.demo.entity.HouseholdMember;
 import com.example.demo.entity.HouseholdRepresentativeHistory;
 import com.example.demo.entity.Resident;
 import com.example.demo.enums.HouseholdRole;
+import com.example.demo.enums.InitialFeeStatus;
+import com.example.demo.enums.ApartmentStatus;
 import com.example.demo.enums.PresenceStatus;
 import com.example.demo.enums.ResidenceType;
 import com.example.demo.repository.ApartmentRepository;
@@ -84,6 +86,73 @@ class HouseholdServiceTest {
         verify(representativeHistoryRepository).save(history.capture());
         assertEquals(headResident, history.getValue().getResident());
         assertEquals(startDate.atStartOfDay(), history.getValue().getEffectiveFrom());
+
+        var savedHouseholdCaptor = org.mockito.ArgumentCaptor.forClass(Household.class);
+        verify(householdRepository).save(savedHouseholdCaptor.capture());
+        assertEquals(InitialFeeStatus.PENDING, savedHouseholdCaptor.getValue().getInitialFeeStatus());
+    }
+
+    @Test
+    void createHouseholdDuringContinuousApartmentOccupancyStillWaitsForFeeVerification() {
+        LocalDate startDate = LocalDate.now().plusDays(10);
+        Apartment apartment = apartment(7L);
+        Resident headResident = resident(12L);
+
+        when(apartmentRepository.findById(7L)).thenReturn(Optional.of(apartment));
+        when(residentRepository.findById(12L)).thenReturn(Optional.of(headResident));
+        when(householdRepository.countOverlappingHouseholds(7L, startDate, null)).thenReturn(0L);
+        when(householdMemberRepository.countOverlappingMemberships(12L, startDate, null)).thenReturn(0L);
+        when(householdRepository.save(any(Household.class))).thenAnswer(invocation -> invocation.getArgument(0));
+        when(householdMemberRepository.save(any(HouseholdMember.class)))
+                .thenAnswer(invocation -> invocation.getArgument(0));
+        when(representativeHistoryRepository.save(any(HouseholdRepresentativeHistory.class)))
+                .thenAnswer(invocation -> invocation.getArgument(0));
+
+        Household created = householdService.createHouseholdWithHead(
+                7L, 12L, startDate, ResidenceType.THUONGTRU, null);
+
+        assertEquals(InitialFeeStatus.PENDING, created.getInitialFeeStatus());
+    }
+
+    @Test
+    void synchronizingApartmentStatusesLeavesLegacyNullOccupancyForReconciliation() {
+        LocalDate effectiveDate = LocalDate.of(2026, 12, 8);
+        Apartment apartment = apartment(7L);
+        apartment.setStatus(ApartmentStatus.RENT);
+        Household legacyHousehold = household(30L, apartment, effectiveDate.minusDays(5));
+        legacyHousehold.setOccupancyType(null);
+
+        when(apartmentRepository.findAll()).thenReturn(List.of(apartment));
+        when(householdRepository.findHouseholdOnDate(7L, effectiveDate))
+                .thenReturn(Optional.of(legacyHousehold));
+
+        householdService.synchronizeApartmentStatuses(effectiveDate);
+
+        assertEquals(ApartmentStatus.RENT, apartment.getStatus());
+        verify(apartmentRepository, never()).save(any(Apartment.class));
+    }
+
+    @Test
+    void synchronizingApartmentStatusesUsesCurrentHouseholdOrMarksApartmentVacant() {
+        LocalDate effectiveDate = LocalDate.of(2026, 12, 8);
+        Apartment rentalApartment = apartment(7L);
+        rentalApartment.setStatus(ApartmentStatus.VACANT);
+        Household rentalHousehold = household(30L, rentalApartment, effectiveDate.minusDays(5));
+        rentalHousehold.setOccupancyType(com.example.demo.enums.HouseholdOccupancyType.RENTAL);
+
+        Apartment emptyApartment = apartment(8L);
+        emptyApartment.setStatus(ApartmentStatus.OCCUPIED);
+        when(apartmentRepository.findAll()).thenReturn(List.of(rentalApartment, emptyApartment));
+        when(householdRepository.findHouseholdOnDate(7L, effectiveDate))
+                .thenReturn(Optional.of(rentalHousehold));
+        when(householdRepository.findHouseholdOnDate(8L, effectiveDate)).thenReturn(Optional.empty());
+
+        householdService.synchronizeApartmentStatuses(effectiveDate);
+
+        assertEquals(ApartmentStatus.RENT, rentalApartment.getStatus());
+        assertEquals(ApartmentStatus.VACANT, emptyApartment.getStatus());
+        verify(apartmentRepository).save(rentalApartment);
+        verify(apartmentRepository).save(emptyApartment);
     }
 
     @Test

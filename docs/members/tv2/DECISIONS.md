@@ -289,9 +289,33 @@ Các quyết định dưới đây được ghi nhận theo phản hồi trực 
 | APT-03 | Lịch sử thanh toán nối với Bill qua `PaymentTransaction.bill_id`; Bill lưu `apartmentNumber`. Trước khi xóa căn hộ kiểm tra lịch sử hộ, hai phía liên kết cư dân, `Bill.apartmentNumber` và `Apartment.billIds` trong cùng transaction; trả `409` nếu còn liên kết. Không cần truy vấn `PaymentTransaction` riêng khi Bill và khóa ngoại còn nguyên. | TV2 (xóa căn); TV3 (Bill); TV4 (PaymentTransaction); TV5 (API/FK). | TV4 xác nhận không cần kiểm tra giao dịch riêng. Đã triển khai guard trong backend; cần TV1/TV3/TV5 review trước merge. Bản ghi đã bị xóa hoàn toàn trước đó không thể được phát hiện nếu không có dấu vết lưu trữ. |
 | APT-04 | Cập nhật căn hộ dùng ID ổn định, cho phép sửa loại căn hộ, validate payload và kiểm tra số căn hộ duy nhất nhưng cho phép giữ nguyên số của chính căn đang sửa. | TV2 (service/DTO/controller); TV5 (API contract và consumer). | Đã triển khai backend; payload hiện tại đã gửi `id`. Cần TV5 review API/error response; chưa chạy kiểm thử tích hợp. |
 
+### Xác nhận API Household từ TV5 (2026-12-08)
+
+TV5 xác nhận `POST /api/admin/households` nhận `occupancyType` tùy chọn và API trả lịch sử hộ trả trường này; giá trị hợp lệ là `OWNER_OCCUPIED`/`RENTAL`. Request tạo mới thiếu hoặc truyền `null` dùng mặc định `OWNER_OCCUPIED`; dữ liệu lịch sử `null` phải đối soát, không suy diễn. TV2 không cần sửa API contract chung; TV5 phụ trách cập nhật.
+
+Đối chiếu remote `origin/main` tại `edc458c` cho thấy `docs/API_CONTRACT.md` đã có mục `INT-06A — Household API` ở trạng thái DRAFT và mô tả `occupancyType`. Mục này ghi rõ mã nguồn DTO trên branch TV2 chưa merge vào `main` và chưa được kiểm thử runtime. Giữ nguyên DRAFT tới khi TV5/TV2 hoàn tất review contract.
+
+### Đề xuất chờ TV3 xác nhận — phí cư trú và lập hóa đơn (2026-12-08)
+
+Các nội dung dưới đây là đề xuất TV2 chuẩn bị phản hồi câu hỏi của TV3, chưa phải quyết định đã được nhóm thống nhất. Không dùng chúng làm căn cứ đổi API contract hoặc quy tắc tính phí trước khi TV3 xác nhận.
+
+| Mã | Đề xuất TV2 | Ảnh hưởng | Trạng thái |
+|---|---|---|---|
+| FEE-PROP-01 | Với lịch tương lai, chỉ gọi service khi ngày cư trú có hiệu lực đã đến; tác vụ TV2 quét lịch đến hạn/quá hạn và đọc lại trạng thái mới nhất trước khi xử lý. Với lịch nhập lùi ngày, gọi ngay sau khi lịch hợp lệ và truyền `effectiveFrom`. | TV2 (tác vụ lịch); TV3 (service phí); TV5 (contract/kiểm thử). | Chờ TV3 xác nhận thời điểm gọi và cách biểu diễn lần xử lý chờ/lỗi. |
+| FEE-PROP-02 | Không chia phí quản lý theo ngày. Một phí tính theo căn hộ chỉ phát sinh một lần cho căn hộ/kỳ/mã phí; hộ đang ở vào ngày đầu kỳ chịu phí, hoặc nếu căn hộ trống ngày đầu kỳ thì hộ đầu tiên bắt đầu cư trú trong kỳ chịu phí. Tạm vắng không làm thay đổi phí hộ. | TV2 (ngày hiệu lực/hộ); TV3 (kỳ phí); TV4 (hóa đơn/thanh toán). | Chờ TV3 xác nhận, đặc biệt với phí thuê khi đổi hộ giữa kỳ. |
+| FEE-PROP-03 | Nếu kỳ thu chưa mở, vẫn ghi nhận cư trú và để yêu cầu phí chờ lập bù; hóa đơn lập muộn vẫn thuộc hộ chịu phí, không chuyển sang hộ mới. Nếu hộ đã kết thúc và không còn đại diện/tài khoản phù hợp, chuyển admin đối soát. | TV1 (quyền tài khoản); TV2 (lịch cư trú); TV3 (hóa đơn); TV5 (API/kiểm thử). | Chờ TV3 xác nhận cách service trả trạng thái chờ và đối soát; cần TV1/TV5 rà quyền. |
+| FEE-PROP-04 | Dùng khóa chống trùng phù hợp phạm vi: phí bắt buộc tính theo căn hộ dùng `apartmentId + period + feeCode` bất kể tạo tay, theo lô hay tự động; hai đợt đóng góp cùng loại được phân biệt theo đợt và chỉ ghi hóa đơn cho hộ tham gia. | TV2 (căn/hộ); TV3 (khoản thu/hóa đơn); TV4 (giao dịch); TV5 (contract/kiểm thử). | TV3 đã xác nhận khóa cho phí theo căn/kỳ; cách biểu diễn đợt đóng góp cần TV3 chốt. |
+| FEE-PROP-05 | T06 kiểm tra chạy lại lô 100 hộ sau khi 80 hóa đơn đã tạo, chạy đồng thời bởi hai admin, và báo riêng số tạo mới/đã có/lỗi. | TV3 (lập lô/chống trùng); TV5 (kiểm thử/UI); TV2 (dữ liệu hộ). | Chờ TV3 xác nhận phạm vi nghiệm thu và thông tin kết quả trả về. |
+
 ### Việc tiếp theo
 
 1. TV5 lập báo cáo chỉ đọc, nêu liên kết khớp/lệch và ngày chuyển đổi được dùng làm mốc theo dõi.
 2. Admin xác nhận đại diện; sau đó tạo hộ/thành viên qua API hiện có cho từng trường hợp đã đối soát.
 3. TV1/TV2/TV5 chuyển màn hình sửa hồ sơ sang tách thông tin cá nhân khỏi nơi cư trú; giữ liên kết cũ tới khi các consumer đã chuyển.
-4. TV3 xác nhận interface phí với khóa chống trùng `householdId` + loại phí + kỳ thu trước khi TV2 tích hợp.
+4. Chờ TV3 bàn giao `InitialFeeService` kèm chữ ký thực tế và T06 đạt; trước khi tích hợp, chốt cách nhận diện lịch mới cần xử lý, trạng thái chờ kỳ thu, quy tắc hộ chịu phí khi đổi hộ trong kỳ và phí thuê giữa kỳ.
+
+### Cập nhật TV5 về scheduler và trạng thái phí (2026-12-08)
+
+TV5 đồng ý hướng triển khai `SchedulingConfig` dùng chung, có property bật/tắt, mặc định tắt khi kiểm thử và timezone `Asia/Ho_Chi_Minh`. Chưa bật scheduler toàn hệ thống cho tới khi TV3 kiểm soát luồng nhắc hóa đơn lịch sử trong `BillService.sendPaymentReminders`. TV5 đồng ý cột nullable `Household.initial_fee_status`: `NULL` cho dữ liệu legacy (không tự động xử lý), `PENDING` cho hộ mới chờ xử lý, `COMPLETED` chỉ sau khi phí đã tạo hoặc được xác minh đủ. Khóa phí theo căn/kỳ/mã là `apartmentId + period + feeCode`. TV2 phụ trách entity/enum và xử lý trạng thái căn theo ngày; TV3 phụ trách service/phí; TV5 review migration và kiểm thử. INT-06A vẫn DRAFT; không chạy migration hoặc tự kích hoạt luồng sinh phí.
+
+Mã TV2 hiện có entity/enum trạng thái phí, tạo hộ mới với `PENDING`, và scheduler chỉ đồng bộ trạng thái căn hộ; scheduler mặc định tắt. Không suy diễn `occupancyType = NULL` của dữ liệu cũ; giữ nguyên trạng thái căn để đối soát. Chưa tích hợp `InitialFeeService` vì TV3 chưa bàn giao interface/implementation và quy tắc hoàn tất. Việc sửa số căn hộ còn cần chốt cách bảo vệ liên kết legacy `Resident.apartmentNumbers` và hóa đơn snapshot trước khi sửa `ApartmentService` (SHARED: TV1, TV3 bị ảnh hưởng; TV4 xác nhận hóa đơn giữ `apartmentNumber`).

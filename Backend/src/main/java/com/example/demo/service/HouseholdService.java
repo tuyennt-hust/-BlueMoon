@@ -8,6 +8,7 @@ import com.example.demo.entity.HouseholdRepresentativeHistory;
 import com.example.demo.entity.Resident;
 import com.example.demo.enums.HouseholdRole;
 import com.example.demo.enums.HouseholdOccupancyType;
+import com.example.demo.enums.InitialFeeStatus;
 import com.example.demo.enums.ApartmentStatus;
 import com.example.demo.enums.PresenceStatus;
 import com.example.demo.enums.ResidenceType;
@@ -23,6 +24,8 @@ import jakarta.persistence.PersistenceContext;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 import java.time.LocalDate;
 import java.time.LocalDateTime;
@@ -31,6 +34,8 @@ import java.util.List;
 
 @Service
 public class HouseholdService {
+    private static final Logger log = LoggerFactory.getLogger(HouseholdService.class);
+
     private final ApartmentRepository apartmentRepository;
     private final ResidentRepository residentRepository;
     private final HouseholdRepository householdRepository;
@@ -135,6 +140,7 @@ public class HouseholdService {
         if (householdRepository.countOverlappingHouseholds(apartmentId, startDate, null) > 0) {
             throw new IllegalArgumentException("Căn hộ đã có hộ trong khoảng thời gian này");
         }
+
         if (householdMemberRepository.countOverlappingMemberships(headResidentId, startDate, null) > 0) {
             throw new IllegalArgumentException("Cư dân đã có lần cư trú chồng lấn với khoảng thời gian này");
         }
@@ -143,6 +149,9 @@ public class HouseholdService {
         household.setApartment(apartment);
         household.setStartDate(startDate);
         household.setOccupancyType(occupancyType);
+        // A new household awaits the TV3 fee handler. Do not mark it completed
+        // before fees have been created or explicitly verified.
+        household.setInitialFeeStatus(InitialFeeStatus.PENDING);
         household = householdRepository.save(household);
 
         if (!startDate.isAfter(LocalDate.now())) {
@@ -287,6 +296,9 @@ public class HouseholdService {
     }
 
     private ApartmentStatus statusFor(HouseholdOccupancyType occupancyType) {
+        if (occupancyType == null) {
+            return null;
+        }
         return occupancyType == HouseholdOccupancyType.RENTAL
                 ? ApartmentStatus.RENT
                 : ApartmentStatus.OCCUPIED;
@@ -297,10 +309,39 @@ public class HouseholdService {
                 .orElseThrow(() -> new EntityNotFoundException("Không tìm thấy căn hộ"));
         Household activeHousehold = householdRepository.findHouseholdOnDate(apartmentId, effectiveDate)
                 .orElse(null);
-        apartment.setStatus(activeHousehold == null
+        synchronizeApartmentStatus(apartment, activeHousehold);
+    }
+
+    @Transactional(isolation = Isolation.READ_COMMITTED)
+    public void synchronizeApartmentStatuses(LocalDate effectiveDate) {
+        if (effectiveDate == null) {
+            throw new IllegalArgumentException("Ngày đồng bộ không được để trống");
+        }
+
+        for (Apartment apartment : apartmentRepository.findAll()) {
+            entityManager.lock(apartment, LockModeType.PESSIMISTIC_WRITE);
+            Household activeHousehold = householdRepository
+                    .findHouseholdOnDate(apartment.getId(), effectiveDate)
+                    .orElse(null);
+            synchronizeApartmentStatus(apartment, activeHousehold);
+        }
+    }
+
+    private void synchronizeApartmentStatus(Apartment apartment, Household activeHousehold) {
+        ApartmentStatus expectedStatus = activeHousehold == null
                 ? ApartmentStatus.VACANT
-                : statusFor(activeHousehold.getOccupancyType()));
-        apartmentRepository.save(apartment);
+                : statusFor(activeHousehold.getOccupancyType());
+
+        if (expectedStatus == null) {
+            log.warn("Bỏ qua đồng bộ trạng thái căn hộ {} vì hộ {} chưa được đối soát occupancyType",
+                    apartment.getId(), activeHousehold.getId());
+            return;
+        }
+
+        if (apartment.getStatus() != expectedStatus) {
+            apartment.setStatus(expectedStatus);
+            apartmentRepository.save(apartment);
+        }
     }
 
     @Transactional(isolation = Isolation.READ_COMMITTED)

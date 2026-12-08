@@ -1,6 +1,7 @@
 package com.example.demo.entity;
 
 import com.example.demo.enums.HouseholdOccupancyType;
+import com.example.demo.enums.InitialFeeStatus;
 import jakarta.persistence.*;
 import lombok.AllArgsConstructor;
 import lombok.Getter;
@@ -36,4 +37,8 @@ public class Household {
     @Enumerated(EnumType.STRING)
     @Column(name = "occupancy_type")
     private HouseholdOccupancyType occupancyType = HouseholdOccupancyType.OWNER_OCCUPIED;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "initial_fee_status")
+    private InitialFeeStatus initialFeeStatus;
 }
