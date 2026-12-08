@@ -54,10 +54,10 @@ import {
     const { isOpen, onOpen, onClose } = useDisclosure(); // For PaymentModal
     const contentDisclosure = useDisclosure(); // For content view modal
 
-    const closePaymentModal = () => {
+    const closePaymentModal = React.useCallback(() => {
       onClose();
       refreshData();
-    };
+    }, [onClose, refreshData]);
   
     React.useEffect(() => {
       if (Array.isArray(tableData)) {
@@ -363,6 +363,7 @@ import {
             <PaymentModal
             isOpen={isOpen}
             onClose={closePaymentModal}
+            onPaymentConfirmed={closePaymentModal}
             id={selectedBillId}
             />
   
