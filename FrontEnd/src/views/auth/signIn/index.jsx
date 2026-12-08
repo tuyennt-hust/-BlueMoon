@@ -112,8 +112,7 @@ function SignIn() {
             navigate("/user/profile");
           }
         }, 2000);
-      } catch (error) {
-        console.error("Token decoding error:", error);
+      } catch {
         localStorage.removeItem("token"); // Remove token if error
       }
     }
@@ -162,7 +161,6 @@ function SignIn() {
 
       try {
         const tokenPayload = jwtDecode(data.token);
-        console.log("Decoded Token:", tokenPayload);
         // 🔹 Hiển thị thông báo thành công
         toast({
           title: "Login succesful!",
@@ -180,13 +178,11 @@ function SignIn() {
             setError("Invalid role");
           }
         }, 2000);
-      } catch (decodeError) {
+      } catch {
         setError("Token decoding error. Token may be invalid.");
-        console.error("Decode Error:", decodeError);
       }
     } catch (err) {
       setError(`Error: ${err.message}`);
-      console.error("Fetch Error:", err);
     }
   };
 
