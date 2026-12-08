@@ -27,6 +27,8 @@ public interface BillRepository extends JpaRepository<Bill, Long>, JpaSpecificat
 
     boolean existsByIssueApartmentIdAndBillingPeriodAndFeeCode(Long apartmentId, String billingPeriod, String feeCode);
 
+    java.util.Optional<Bill> findByIssueApartmentIdAndBillingPeriodAndFeeCode(Long apartmentId, String billingPeriod, String feeCode);
+
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("SELECT b FROM Bill b WHERE b.id = :id")
     java.util.Optional<Bill> findByIdForUpdate(@Param("id") Long id);
