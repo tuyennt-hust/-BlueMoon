@@ -2,6 +2,7 @@ package com.example.demo.controller;
 
 import com.example.demo.entity.Resident;
 import com.example.demo.entity.User;
+import com.example.demo.entity.Bill;
 import com.example.demo.service.UserService;
 
 import java.util.Collections;
@@ -17,6 +18,7 @@ import com.example.demo.entity.ChangePasswordRequest;
 import java.security.Principal;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.List;
 
 @RestController
 @RequestMapping("/api/user") 
@@ -64,6 +66,35 @@ public class UserController {
             response.put("error", result);
             return ResponseEntity.status(HttpStatus.BAD_REQUEST).body(response);
         }
+    }
+
+    @GetMapping("/legacy-bills")
+    public ResponseEntity<?> getLegacyUnpaidBills(Principal principal) {
+        if (principal == null) {
+            return ResponseEntity.status(HttpStatus.UNAUTHORIZED).build();
+        }
+        User user = userService.findByName(principal.getName());
+        if (user == null || !user.isResidentAccessRestricted()) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN).build();
+        }
+
+        List<Map<String, Object>> bills = userService.getUnpaidBillsForRestrictedUser(principal.getName())
+                .stream().map(this::toLegacyBillResponse).toList();
+        return ResponseEntity.ok(bills);
+    }
+
+    private Map<String, Object> toLegacyBillResponse(Bill bill) {
+        Map<String, Object> response = new HashMap<>();
+        response.put("id", bill.getId());
+        response.put("apartmentNumber", bill.getApartmentNumber());
+        response.put("billType", bill.getBillType());
+        response.put("amount", bill.getAmount());
+        response.put("dueDate", bill.getDueDate());
+        response.put("description", bill.getDescription());
+        response.put("status", bill.getStatus());
+        response.put("qrCodeUrl", bill.getQrCodeUrl());
+        response.put("paymentReferenceCode", bill.getPaymentReferenceCode());
+        return response;
     }
 
     // Định nghĩa class DTO để nhận request body

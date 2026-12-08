@@ -4,6 +4,8 @@
 
 Giai đoạn hoàn thiện các luồng nghiệp vụ chính. Baseline chạy local ngày 04/12/2026 tại `cc5b9e3` và được ghi trong [báo cáo INT-02B](BASELINE_TEST_REPORT.md). Các ca kiểm thử còn lại được theo dõi theo [kế hoạch kiểm thử](TEST_PLAN.md). [API contract](API_CONTRACT.md) và [ERD](ERD.md) còn DRAFT, chờ các thành viên phụ trách duyệt.
 
+TV2 đã rà mã tĩnh và đề xuất mô hình căn hộ, cư dân, hộ gia đình, lịch sử cư trú và liên kết hóa đơn trong [nhật ký quyết định](members/tv2/DECISIONS.md) và [kế hoạch TV2](members/tv2/PLAN.md). TV2 báo ngày 05/12/2026 rằng TV1, TV3, TV4 và TV5 đã duyệt mô hình. Chưa có xác nhận độc lập của các owner trong [PR #2](https://github.com/tuyennt-hust/-BlueMoon/pull/2) tại thời điểm xử lý. ERD nghiệp vụ vẫn chờ xác nhận chính thức. Schema vật lý, migration và API contract đang DRAFT. Phê duyệt nghiệp vụ của TV5 dưới đây có phạm vi riêng.
+
 ## Quyết định ghi nhận tại INT-02C.1
 
 - Cư dân được tự đăng ký. Tài khoản ban quản trị được cấp sẵn.
@@ -11,12 +13,28 @@ Giai đoạn hoàn thiện các luồng nghiệp vụ chính. Baseline chạy lo
 - **Triển khai SePay thực tế** là yêu cầu mở rộng đã được nhóm thống nhất. Baseline chỉ ghi nhận mở hộp thoại thanh toán và xác nhận thủ công ở các ca tương ứng.
 - Phân công TV1–TV5 và mã BM-01 đến BM-04 được giữ theo hồ sơ hiện hành. API contract và ERD tiếp tục **DRAFT**.
 
+## Quyết định nghiệp vụ PR-02-FIX — APPROVED BY TV5
+
+TV5 phê duyệt BD-01 đến BD-04 ngày 06/12/2026. Các owner liên quan còn cần xác nhận trước khi chốt thiết kế. Kết quả triển khai và kiểm thử được ghi riêng khi có bằng chứng.
+
+| Mã | Nội dung TV5 phê duyệt | Owner cần phối hợp |
+|---|---|---|
+| BD-01 | Thành viên đang cư trú hợp lệ muốn làm chủ hộ tự gửi yêu cầu. Quyền chỉ đổi khi admin duyệt. Hộ đang hoạt động có người cư trú có đúng một đại diện hợp lệ và lưu lịch sử đại diện. Vai trò chủ hộ tách khỏi quyền quản trị hệ thống. Đặc tả riêng trường hợp chủ hộ rời đi khi còn thành viên và khi thành viên cuối cùng rời hộ. | TV1, TV2, TV5 |
+| BD-02 | Ngày bắt đầu/kết thúc cư trú dùng `LocalDate`. Hiệu lực đổi đại diện dùng timestamp để phân biệt nhiều lần đổi trong ngày và tra cứu người đại diện ở thời điểm quá khứ. TV2 đề xuất thiết kế vật lý cho luồng chuyển căn, chuyển hộ và đổi chủ hộ. Kiểu cột DB, timezone, bảng lịch sử và migration còn chờ thiết kế. | TV1–TV5 |
+| BD-03 | Đại diện cũ đã rời BlueMoon và còn hóa đơn chưa trả thuộc thời kỳ mình chịu trách nhiệm được đăng nhập giới hạn để xem và thanh toán các hóa đơn đó. Phạm vi quyền chỉ gồm các hóa đơn đủ điều kiện, loại trừ dữ liệu hộ mới, quyền chủ hộ hiện tại và các chức năng cư dân khác. Backend kiểm tra trạng thái dữ liệu hiện hành, kể cả khi JWT còn hiệu lực, và thu hồi quyền giới hạn khi hết nghĩa vụ. | TV1–TV5 |
+| BD-04 | Hóa đơn mới lưu hộ chịu trách nhiệm theo kỳ phát sinh, đại diện chịu trách nhiệm theo thời điểm phát hành và số căn hộ hiển thị lúc phát hành. Đổi chủ hộ, chuyển căn hoặc đổi số căn phải giữ đúng lịch sử. Hóa đơn cũ phải đối soát trước khi backfill, chỉ gán khi có đủ căn cứ, ghi riêng trường hợp chưa xác định, giữ `Bill.id` và tham chiếu giao dịch. Quy tắc phát hành muộn cho kỳ trước còn chờ owner xác nhận. | TV2, TV3, TV4, TV1, TV5 |
+
+Đối chiếu BD-01 với các phương án D-28, D-30 và D-62 của TV2. ERD của TV2 hiện mô tả chủ hộ hiện tại gửi yêu cầu. TV1, TV2 và TV5 cần đồng bộ người gửi theo BD-01 và xác nhận cách xử lý hai nhánh dưới đây.
+
+- Chủ hộ rời đi và vẫn còn thành viên cư trú. Giữ hộ hiện tại và lịch sử. Admin duyệt đại diện kế nhiệm trước khi kết thúc lần cư trú của chủ hộ đang rời đi.
+- Thành viên cuối cùng rời hộ. Kết thúc hộ vào ngày kết thúc lần cư trú của người đó, giữ lịch sử hộ, hóa đơn và giao dịch.
+
 ## Tồn đọng
 
 | Mục | Chủ trì | Phối hợp | Trạng thái |
 |---|---|---|---|
 | Chốt vai trò cư dân, quyền sở hữu dữ liệu, auth/OTP và cấu hình mail local | TV1 | TV2, TV5 | Đã thử quyền admin/cư dân cơ bản. OTP bị chặn do thiếu thiết lập thử. Chưa thử JWT hết hạn, đổi mật khẩu và quyền liên căn hộ |
-| Chốt ERD, liên kết hai phía, hộ gia đình và lưu lịch sử cư trú | TV2 | TV1, TV3–5 | DRAFT |
+| Chốt ERD, liên kết hai phía, hộ gia đình, lịch sử cư trú và liên kết hóa đơn | TV2 | TV1, TV3–5 | TV2 đã rà tĩnh và lập phương án. TV5 đã phê duyệt BD-01 đến BD-04. Owner còn cần xác nhận mô hình nghiệp vụ, sau đó duyệt riêng schema/migration và API theo module |
 | Chốt loại phí, kỳ thu, chống trùng và API `/utility-bills`, `/fee-units`, `/bills/batch` | TV3 | TV2, TV4, TV5 | DRAFT. Hai màn hình tiện ích chưa gắn route |
 | Hoàn thiện và xác minh SePay đầu cuối, lịch sử và thống kê | TV4 | TV1–3, TV5 | Yêu cầu SePay thực tế đã thống nhất. BM-03 còn mở. Luồng QR/SePay chưa triển khai trong baseline và còn phụ thuộc thiết kế đối soát, cấu hình và môi trường xác minh |
 | BM-01 và BM-04 | TV1 | TV5 | Đăng nhập sai trả HTTP 500 khi chạy. Rà mã thấy handler đăng nhập ghi dữ liệu xác thực và phản hồi ra console |
@@ -38,6 +56,10 @@ Giai đoạn hoàn thiện các luồng nghiệp vụ chính. Baseline chạy lo
 | 2026-12-05 | INT-02C, rà soát baseline và tính nhất quán | Hoàn thành đối chiếu hai DOCX, xác nhận số ca, mã BM-01 đến BM-04 và tổng audit từ JSON local. TV5 đã duyệt phương hướng đối chiếu 35 bài và ma trận MH-01 đến MH-11. Điểm ẩn danh tên gọi nội bộ được xử lý tại INT-02C.1 |
 | 2026-12-05 | INT-02C.1, chốt baseline và thiết lập truy vết | TV5 hoàn thành ẩn danh [baseline](BASELINE_TEST_REPORT.md), giữ nguyên bằng chứng ngày 04/12 tại `cc5b9e3`. Tạo [checklist 35 bài](COURSE_CHECKLIST.md), [ma trận MH-01 đến MH-11](REQUIREMENTS_TRACEABILITY.md) và [Product Backlog sơ bộ](PRODUCT_BACKLOG.md). Đã kiểm tra mã ca, số đếm, phạm vi file và `git diff --check`. Lượt này kiểm tra tài liệu. Hình nhúng trong DOCX chưa được đối chiếu trực quan. Bản chi tiết và các mục PROPOSED chờ duyệt trước commit |
 | 2026-12-06 | INT-04A/B, rà và xử lý dependency | TV5 gỡ `sharp` khỏi manifest và lockfile Frontend. `npm audit` đầy đủ và `--omit=dev` cùng giảm 62 xuống 61 mục. Đã chạy `npm ci`, `npm ls`, build, Jest, smoke giao diện đăng nhập và Maven dependency tree với OSV. Build và smoke giao diện qua, Jest không có ca. Xem [báo cáo dependency](DEPENDENCY_SECURITY_REPORT.md) để biết kết quả theo từng phiên bản npm và phần chưa xác minh. Chờ TV5 review |
+| 2026-12-05 | TV2 — rà mô hình nghiệp vụ ERD và báo cáo phê duyệt | TV2 ghi nhận đã trao đổi với TV1, TV3, TV4 và TV5 về mô hình hộ, cư dân, lịch sử cư trú và nguyên tắc liên kết hóa đơn. TV2 cập nhật `docs/ERD.md` làm cơ sở lập kế hoạch triển khai. Xác nhận độc lập của các owner còn chờ đối chiếu. TV2 chưa xác minh schema MySQL, migration, API contract hoặc runtime, chưa sửa mã nguồn và chưa chạy build/test. |
+| 2026-12-06 | PR-02-FIX, xử lý xung đột nhật ký | TV5 xử lý hai vùng trong `docs/TASK_LOG.md` ở worktree riêng và ghi BD-01 đến BD-04 đã được TV5 phê duyệt. Kiểm tra Git gồm trạng thái index, marker, đối chiếu staged diff với `HEAD` và `MERGE_HEAD`, `git diff --check` và `git diff --cached --check`. Chờ TV5 duyệt bản xử lý và owner xác nhận thiết kế. Build và runtime không chạy trong lượt này. |
+
+| 2026-12-07 | PR-03-FINAL-FIX, TV5 | TV5 bổ sung bản sửa trên `5373f60` cho hủy lịch chuyển căn, đối soát hóa đơn chưa có đại diện trước khi ngừng tài khoản và quyền admin tại `mark-paid`. Sửa HouseholdService, UserService, repository, API quản trị và chuỗi bảo mật của các luồng này. Chạy `mvn clean package` với Java 17, Maven 3.9.9 và MySQL thử cô lập. Suite 27/27, gồm 10 ca tích hợp mới. API contract vẫn DRAFT, chờ TV1/TV3 xác nhận bản sửa. Tích hợp thanh toán thực tế tiếp tục thuộc TV4. [PR #3](https://github.com/tuyennt-hust/-BlueMoon/pull/3) |
 
 ## Cách cập nhật
 

@@ -22,6 +22,12 @@
 
 Rà thêm khi tích hợp các luồng cũ gồm `GET /admin/home`, `GET/POST /admin/change-password` và thao tác đồng bộ căn hộ trong `ResidentController.java`. Chủ module xác nhận giữ hay thay consumer.
 
+### PR-03-FINAL-FIX — DRAFT, TV1 và TV3 rà soát
+
+- `POST /api/admin/users/delete/{id}` và `POST /api/admin/users/deactivate/{id}` trả `409` khi có hóa đơn chưa trả liên quan nhưng thiếu snapshot đại diện. Admin cần đối soát. `POST /api/admin/users/batch/delete` ghi các ID cần đối soát trong `reconciliationRequiredIds` và `failedIds`. Batch vẫn trả `200` nếu có thao tác thành công trong cùng lượt.
+- `GET /api/user/legacy-bills` chỉ trả hóa đơn chưa trả có snapshot đại diện trùng với cư dân đăng nhập. Hóa đơn chưa xác định đại diện có thể giữ tài khoản chờ đối soát nhưng không được trả cho cư dân. Khi hết hóa đơn được xác định và hết mục cần đối soát, quyền giới hạn bị thu hồi.
+- `POST /api/bills/{id}/mark-paid` và `POST /api/admin/bills/{id}/confirm-payment` yêu cầu quyền admin ở Backend. `POST /api/payments/process` còn chờ TV4 triển khai. Handler phải dùng `UserService.canRestrictedUserAccessBill` cho từng hóa đơn của tài khoản giới hạn trước khi xử lý thanh toán.
+
 ## Lời gọi frontend thiếu mapping hoặc chưa nối
 
 | Phạm vi | Dấu vết trong mã | Người chốt |

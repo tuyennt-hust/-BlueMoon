@@ -5,6 +5,7 @@ import com.example.demo.dto.ResidentDTO;
 import com.example.demo.entity.Apartment;
 import com.example.demo.entity.Resident;
 import com.example.demo.entity.User;
+import com.example.demo.exception.AccountBillingConflictException;
 import com.example.demo.service.ApartmentService;
 import com.example.demo.service.ResidentService;
 import com.example.demo.service.UserService;
@@ -103,8 +104,10 @@ public class AdminListUserController {
     public ResponseEntity<String> deleteUser(@PathVariable Long id) {
         User user = userService.findById(id);
         if (user == null || user.getResidentId() == null) return ResponseEntity.status(404).body("User not found");
-        Resident resident = residentService.findById(user.getResidentId());
-        boolean deleted = userService.deleteUser(id) && residentService.deleteResident(user.getResidentId());
+        boolean deleted = userService.deleteUser(id);
+        if (deleted && userService.isResidentAccessRestricted(id)) {
+            return ResponseEntity.ok("account_retained_for_unpaid_legacy_bills");
+        }
         return deleted ? ResponseEntity.ok("success") : ResponseEntity.status(500).body("error");
     }
 
@@ -112,10 +115,13 @@ public class AdminListUserController {
     public ResponseEntity<String> deactivateUser(@PathVariable Long id) {
         User user = userService.findById(id);
         if (user == null || user.getResidentId() == null) return ResponseEntity.status(404).body("User not found");
-        Resident resident = residentService.findById(user.getResidentId());
-        apartmentService.deleteResident(resident);
         boolean result = userService.deactivateUser(id);
         return result ? ResponseEntity.ok("success") : ResponseEntity.status(500).body("error");
+    }
+
+    @ExceptionHandler(AccountBillingConflictException.class)
+    public ResponseEntity<String> handleAccountBillingConflict(AccountBillingConflictException exception) {
+        return ResponseEntity.status(HttpStatus.CONFLICT).body(exception.getMessage());
     }
 
     @PostMapping("/edit/{id}")
@@ -191,6 +197,8 @@ public class AdminListUserController {
 
         int count = 0;
         List<Long> failed = new ArrayList<>();
+        List<Long> retainedForUnpaidBills = new ArrayList<>();
+        List<Long> reconciliationRequired = new ArrayList<>();
 
         for (Long id : ids) {
             User user = userService.findById(id);
@@ -198,17 +206,31 @@ public class AdminListUserController {
                 failed.add(id);
                 continue;
             }
-            Resident resident = residentService.findById(user.getResidentId());
-            if (resident == null || !userService.deleteUser(id) || !residentService.deleteResident(user.getResidentId())) {
+            try {
+                if (!userService.deleteUser(id)) {
+                    failed.add(id);
+                } else if (userService.isResidentAccessRestricted(id)) {
+                    retainedForUnpaidBills.add(id);
+                } else {
+                    count++;
+                }
+            } catch (AccountBillingConflictException exception) {
+                reconciliationRequired.add(id);
                 failed.add(id);
-            } else {
-                count++;
             }
         }
 
         result.put("success", failed.isEmpty());
         result.put("deletedCount", count);
+        result.put("retainedForUnpaidBillsIds", retainedForUnpaidBills);
         result.put("failedIds", failed);
+        if (!reconciliationRequired.isEmpty()) {
+            result.put("reconciliationRequiredIds", reconciliationRequired);
+            result.put("message", "Cần đối soát hóa đơn chưa thanh toán chưa xác định được đại diện.");
+            if (count == 0 && retainedForUnpaidBills.isEmpty()) {
+                return ResponseEntity.status(HttpStatus.CONFLICT).body(result);
+            }
+        }
         return ResponseEntity.ok(result);
     }
 
