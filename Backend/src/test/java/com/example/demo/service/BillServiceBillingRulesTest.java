@@ -28,13 +28,27 @@ import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import com.fasterxml.jackson.databind.json.JsonMapper;
 import org.springframework.dao.DataAccessResourceFailureException;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
+import org.springframework.http.converter.StringHttpMessageConverter;
+import org.springframework.http.converter.json.MappingJackson2HttpMessageConverter;
 import org.springframework.test.util.ReflectionTestUtils;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.setup.MockMvcBuilders;
+import org.springframework.validation.Errors;
+import org.springframework.validation.Validator;
 
+import java.nio.charset.StandardCharsets;
+import java.time.Clock;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.YearMonth;
+import java.time.ZoneId;
+import java.time.ZoneOffset;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
@@ -52,6 +66,9 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 @ExtendWith(MockitoExtension.class)
 class BillServiceBillingRulesTest {
@@ -99,7 +116,8 @@ class BillServiceBillingRulesTest {
 
     @Test
     void sendPaymentRemindersNotifiesOnlyIssueRepresentativeAndSkipsMissingSnapshot() {
-        LocalDate reminderDate = LocalDate.now().plusDays(5);
+        LocalDate today = LocalDate.now(ZoneId.of("Asia/Ho_Chi_Minh"));
+        LocalDate reminderDate = today.plusDays(5);
 
         Bill snapshotBill = new Bill();
         snapshotBill.setId(101L);
@@ -115,11 +133,11 @@ class BillServiceBillingRulesTest {
         legacyMissingSnapshot.setApartmentNumber("A101");
         legacyMissingSnapshot.setBillType(BillType.FIXED_COST);
         legacyMissingSnapshot.setAmount(50_000d);
-        legacyMissingSnapshot.setDueDate(reminderDate);
+        legacyMissingSnapshot.setDueDate(today);
         legacyMissingSnapshot.setDescription("Hóa đơn cũ thiếu snapshot");
         legacyMissingSnapshot.setRepresentativeResidentIdAtIssue(null);
 
-        when(billRepository.findBillsWithDueDateApproaching(reminderDate, BillStatus.UNPAID))
+        when(billRepository.findBillsWithDueDateApproaching(today, reminderDate, BillStatus.UNPAID))
                 .thenReturn(List.of(snapshotBill, legacyMissingSnapshot));
 
         billService.sendPaymentReminders();
@@ -175,7 +193,7 @@ class BillServiceBillingRulesTest {
     }
 
     @Test
-    void sendPaymentConfirmationFallsBackToApartmentResidentsOnlyForLegacyBills() {
+    void sendPaymentConfirmationNeverFallsBackToCurrentApartmentResidentsWhenSnapshotMissing() {
         Bill legacyBill = new Bill();
         legacyBill.setId(203L);
         legacyBill.setApartmentNumber("A203");
@@ -185,22 +203,93 @@ class BillServiceBillingRulesTest {
         legacyBill.setAmount(45_000d);
         legacyBill.setDescription("Legacy bill");
 
-        Apartment apartment = new Apartment();
-        apartment.setApartmentNumber("A203");
-        apartment.setResidentIds(Set.of(31L));
-        Resident resident = new Resident();
-        resident.setId(31L);
-
-        when(apartmentRepository.findByApartmentNumber("A203")).thenReturn(apartment);
-        when(residentRepository.findAllById(Set.of(31L))).thenReturn(List.of(resident));
-
         billService.sendPaymentConfirmation(legacyBill);
 
-        verify(notificationService).createNotification(
-                eq(31L),
-                contains("A203"),
-                eq("Bill: Legacy bill"),
-                eq("/user/apartment-detail"));
+        verify(notificationService, never()).createNotification(any(), any(), any(), any());
+        verify(apartmentRepository, never()).findByApartmentNumber(anyString());
+    }
+
+    @Test
+    void deleteBillResolvesApartmentByStableIssueApartmentIdAfterRename() {
+        Apartment renamedApartment = new Apartment();
+        renamedApartment.setId(10L);
+        renamedApartment.setApartmentNumber("A101-NEW");
+        renamedApartment.setBillIds(new HashSet<>(Set.of(301L)));
+
+        Bill issued = new Bill();
+        issued.setId(301L);
+        issued.setIssueApartmentId(10L);
+        issued.setApartmentNumber("A101-OLD");
+        issued.setStatus(BillStatus.UNPAID);
+
+        when(billRepository.findByIdForUpdate(301L)).thenReturn(Optional.of(issued));
+        when(apartmentRepository.findById(10L)).thenReturn(Optional.of(renamedApartment));
+
+        billService.deleteBill(301L);
+
+        verify(apartmentRepository).findById(10L);
+        verify(apartmentRepository, never()).findByApartmentNumber(anyString());
+        assertFalse(renamedApartment.getBillIds().contains(301L));
+        verify(billRepository).deleteById(301L);
+    }
+
+    @Test
+    void sendPaymentRemindersConvertsUtcInjectedClockInstantToAsiaHoChiMinhDate() {
+        // Shared Clock bean may be configured in UTC: 18:00Z on June 10 = 01:00+07:00 on June 11 in Vietnam.
+        // effectiveClock() must compute dates in Asia/Ho_Chi_Minh -> inclusive window [June 11, June 16], NOT [June 10, June 15].
+        Clock utcSharedClock = Clock.fixed(Instant.parse("2026-06-10T18:00:00Z"), ZoneOffset.UTC);
+        ReflectionTestUtils.setField(billService, "clock", utcSharedClock);
+        LocalDate expectedFrom = LocalDate.of(2026, 6, 11);
+        LocalDate expectedTo = LocalDate.of(2026, 6, 16);
+        when(billRepository.findBillsWithDueDateApproaching(expectedFrom, expectedTo, BillStatus.UNPAID))
+                .thenReturn(List.of());
+
+        billService.sendPaymentReminders();
+
+        verify(billRepository).findBillsWithDueDateApproaching(expectedFrom, expectedTo, BillStatus.UNPAID);
+    }
+
+    @Test
+    void updateBillInServiceEnforcesBillTypeFeeCodeAndCampaignGuard() {
+        Bill periodicQl = new Bill();
+        periodicQl.setId(401L);
+        periodicQl.setStatus(BillStatus.UNPAID);
+        periodicQl.setBillType(BillType.FIXED_COST);
+        periodicQl.setFeeCode("QL");
+        when(billRepository.findByIdForUpdate(401L)).thenReturn(Optional.of(periodicQl));
+
+        BillDTO switchToService = new BillDTO();
+        switchToService.setBillType(BillType.SERVICE_COST);
+        switchToService.setAmount(70_000d);
+        switchToService.setDueDate(LocalDate.now().plusDays(10));
+        switchToService.setDescription("Đổi loại sai");
+        assertThrows(IllegalArgumentException.class, () -> billService.updateBill(401L, switchToService));
+
+        Bill campaignBill = new Bill();
+        campaignBill.setId(402L);
+        campaignBill.setStatus(BillStatus.UNPAID);
+        campaignBill.setBillType(BillType.CONTRIBUTION);
+        campaignBill.setCampaignId("T06-A");
+        when(billRepository.findByIdForUpdate(402L)).thenReturn(Optional.of(campaignBill));
+        assertThrows(IllegalArgumentException.class, () -> billService.updateBill(402L, switchToService));
+
+        Bill legacyBill = new Bill();
+        legacyBill.setId(403L);
+        legacyBill.setStatus(BillStatus.UNPAID);
+        legacyBill.setBillType(BillType.FIXED_COST);
+        when(billRepository.findByIdForUpdate(403L)).thenReturn(Optional.of(legacyBill));
+
+        BillDTO illegalLegacyToContribution = new BillDTO();
+        illegalLegacyToContribution.setBillType(BillType.CONTRIBUTION);
+        illegalLegacyToContribution.setAmount(70_000d);
+        illegalLegacyToContribution.setDueDate(LocalDate.now().plusDays(10));
+        illegalLegacyToContribution.setDescription("Đổi sang đóng góp không có đợt");
+        assertThrows(IllegalArgumentException.class,
+                () -> billService.updateBill(403L, illegalLegacyToContribution));
+
+        billService.updateBill(403L, switchToService);
+        verify(billRepository).updateBill(403L, BillType.SERVICE_COST, 70_000d,
+                switchToService.getDueDate(), "Đổi loại sai");
     }
 
     @Test
@@ -248,7 +337,7 @@ class BillServiceBillingRulesTest {
         when(representativeHistoryRepository.findCurrent(42L, LocalDateTime.of(2026, 6, 13, 23, 59, 59)))
                 .thenReturn(Optional.of(repHistory));
         when(residentRepository.findAllById(List.of(99L))).thenReturn(List.of(head));
-        when(apartmentRepository.findByApartmentNumber("A101")).thenReturn(apt);
+        when(apartmentRepository.findById(10L)).thenReturn(Optional.of(apt));
 
         BillDTO dto = new BillDTO();
         dto.setApartmentNumber("A101");
@@ -269,6 +358,7 @@ class BillServiceBillingRulesTest {
         assertEquals("DV", saved.getFeeCode());
         assertEquals(42L, saved.getHouseholdId());
         assertEquals(99L, saved.getRepresentativeResidentIdAtIssue());
+        assertNull(saved.getQrCodeUrl());
     }
 
     @Test
@@ -301,11 +391,12 @@ class BillServiceBillingRulesTest {
         apt.setArea(50.0);
         apt.setResidentIds(Set.of(88L));
         stubApartmentLockLookup("A101", apt);
-        String currentPeriod = YearMonth.now().toString();
+        String currentPeriod = YearMonth.now(ZoneId.of("Asia/Ho_Chi_Minh")).toString();
         when(billRepository.existsByIssueApartmentIdAndBillingPeriodAndFeeCode(10L, currentPeriod, "QL"))
                 .thenReturn(false);
-        when(managementFeePayer.findHouseholdId(10L, YearMonth.now())).thenReturn(Optional.empty());
-        when(apartmentRepository.findByApartmentNumber("A101")).thenReturn(apt);
+        when(managementFeePayer.findHouseholdId(10L, YearMonth.now(ZoneId.of("Asia/Ho_Chi_Minh"))))
+                .thenReturn(Optional.empty());
+        when(apartmentRepository.findById(10L)).thenReturn(Optional.of(apt));
 
         billService.saveApartmentBill(apt, "phí quản lý căn hộA101", 10_000L);
 
@@ -358,6 +449,7 @@ class BillServiceBillingRulesTest {
     @Test
     void saveBillContributionSkipsDuplicateCampaignAndPersistsValidCampaign() {
         Apartment apt = new Apartment();
+        apt.setId(10L);
         apt.setApartmentNumber("A101");
         Household household = new Household();
         household.setId(42L);
@@ -373,7 +465,7 @@ class BillServiceBillingRulesTest {
         when(representativeHistoryRepository.findCurrent(eq(42L), any(LocalDateTime.class)))
                 .thenReturn(Optional.of(rep));
         when(residentRepository.findAllById(List.of(77L))).thenReturn(List.of(head));
-        when(apartmentRepository.findByApartmentNumber("A101")).thenReturn(apt);
+        when(apartmentRepository.findById(10L)).thenReturn(Optional.of(apt));
 
         BillDTO dup = new BillDTO();
         dup.setApartmentNumber("A101");
@@ -418,7 +510,7 @@ class BillServiceBillingRulesTest {
     }
 
     @Test
-    void editBillLocksApartmentAndPeriodicBillTypeButAllowsLegacyBillTypeChange() {
+    void editBillLocksApartmentAndPeriodicBillTypeButAllowsLegacyBillTypeChange() throws Exception {
         BillDTO update = new BillDTO();
         update.setApartmentNumber("A101");
         update.setBillType(BillType.SERVICE_COST);
@@ -444,8 +536,54 @@ class BillServiceBillingRulesTest {
         legacyBill.setApartmentNumber("A101");
         legacyBill.setBillType(BillType.FIXED_COST);
         when(controllerBillService.getBillById(3L)).thenReturn(legacyBill);
+
+        BillDTO legacyToContribution = new BillDTO();
+        legacyToContribution.setApartmentNumber("A101");
+        legacyToContribution.setBillType(BillType.CONTRIBUTION);
+        legacyToContribution.setAmount(50_000d);
+        legacyToContribution.setDueDate(LocalDate.now().plusDays(10));
+        legacyToContribution.setDescription("Không có đợt");
+        assertEquals(HttpStatus.BAD_REQUEST, adminBillController.editBill(3L, legacyToContribution).getStatusCode());
+        verify(controllerBillService, never()).updateBill(eq(3L), eq(legacyToContribution));
+
         assertEquals(HttpStatus.OK, adminBillController.editBill(3L, update).getStatusCode());
         verify(controllerBillService).updateBill(3L, update);
+
+        // Verify HTTP PUT /api/admin/bills/edit/3 returns 400 on legacy -> CONTRIBUTION and 200 on legacy -> SERVICE_COST
+        Validator noOpValidator = new Validator() {
+            @Override
+            public boolean supports(Class<?> clazz) {
+                return true;
+            }
+
+            @Override
+            public void validate(Object target, Errors errors) {
+                // Allow request to reach controller method guard under standalone test
+            }
+        };
+        MockMvc standaloneMvc = MockMvcBuilders.standaloneSetup(adminBillController)
+                .setMessageConverters(
+                        new StringHttpMessageConverter(StandardCharsets.UTF_8),
+                        new MappingJackson2HttpMessageConverter(JsonMapper.builder().findAndAddModules().build()))
+                .defaultResponseCharacterEncoding(StandardCharsets.UTF_8)
+                .setValidator(noOpValidator)
+                .build();
+        LocalDate futureDue = LocalDate.now(ZoneId.of("Asia/Ho_Chi_Minh")).plusDays(10);
+        standaloneMvc.perform(put("/api/admin/bills/edit/3")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"apartmentNumber":"A101","billType":"CONTRIBUTION","description":"Không có đợt",
+                                 "amount":50000,"dueDate":"%s"}
+                                """.formatted(futureDue)))
+                .andExpect(status().isBadRequest())
+                .andExpect(content().string("Hóa đơn đóng góp bắt buộc gắn với đợt thu và không mang mã phí định kỳ"));
+        standaloneMvc.perform(put("/api/admin/bills/edit/3")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"apartmentNumber":"A101","billType":"SERVICE_COST","description":"Đổi hợp lệ",
+                                 "amount":50000,"dueDate":"%s"}
+                                """.formatted(futureDue)))
+                .andExpect(status().isOk());
     }
 
     @Test

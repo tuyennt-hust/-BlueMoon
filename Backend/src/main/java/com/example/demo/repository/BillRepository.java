@@ -140,6 +140,9 @@ public interface BillRepository extends JpaRepository<Bill, Long>, JpaSpecificat
         @Param("toDueDate") LocalDate toDueDate
     );
     
-    @Query("SELECT b FROM Bill b WHERE b.dueDate < :dueDate AND b.status = :status")
-    List<Bill> findBillsWithDueDateApproaching(@Param("dueDate") LocalDate dueDate, @Param("status") BillStatus status);
+    @Query("SELECT b FROM Bill b WHERE b.dueDate >= :fromDate AND b.dueDate <= :toDate AND b.status = :status")
+    List<Bill> findBillsWithDueDateApproaching(
+            @Param("fromDate") LocalDate fromDate,
+            @Param("toDate") LocalDate toDate,
+            @Param("status") BillStatus status);
 }

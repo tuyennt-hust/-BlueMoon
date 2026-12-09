@@ -6,15 +6,25 @@ import lombok.AllArgsConstructor;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
+import org.hibernate.annotations.JdbcTypeCode;
+import org.hibernate.annotations.Check;
+import org.hibernate.type.SqlTypes;
 
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 
 @Entity
-@Table(name = "pending_initial_fee_requests", uniqueConstraints = {
-        @UniqueConstraint(name = "uq_pending_initial_fee_household_period_code",
-                columnNames = {"household_id", "billing_period", "fee_code"})
-})
+@Check(name = "chk_pending_initial_fee_status", constraints = "BINARY status IN ('WAITING_FOR_PERIOD','COMPLETED','NEEDS_REVIEW','SKIPPED')")
+@Table(name = "pending_initial_fee_requests",
+        uniqueConstraints = {
+                @UniqueConstraint(name = "uq_pending_initial_fee_household_period_code",
+                        columnNames = {"household_id", "billing_period", "fee_code"})
+        },
+        indexes = {
+                @Index(name = "idx_pending_fee_period_code_status",
+                        columnList = "billing_period, fee_code, status"),
+                @Index(name = "idx_pending_fee_status", columnList = "status")
+        })
 @Getter
 @Setter
 @NoArgsConstructor
@@ -38,6 +48,7 @@ public class PendingInitialFeeRequest {
 
     @Column(name = "status", nullable = false, length = 32)
     @Enumerated(EnumType.STRING)
+    @JdbcTypeCode(SqlTypes.VARCHAR)
     private PendingInitialFeeStatus status;
 
     @Column(name = "bill_id")

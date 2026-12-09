@@ -117,8 +117,10 @@ public class AdminBillController {
         if (!bill.getApartmentNumber().equals(billDTO.getApartmentNumber())) {
             return ResponseEntity.badRequest().body("Không thể đổi căn hộ của hóa đơn đã phát hành");
         }
-        if ((bill.getFeeCode() != null || bill.getCampaignId() != null) && bill.getBillType() != billDTO.getBillType()) {
-            return ResponseEntity.badRequest().body("Không thể đổi loại phí của hóa đơn đã phát hành theo kỳ hoặc đợt");
+        try {
+            BillService.validateBillTypeTransition(bill, billDTO.getBillType());
+        } catch (IllegalArgumentException ex) {
+            return ResponseEntity.badRequest().body(ex.getMessage());
         }
         billService.updateBill(id, billDTO);
         return ResponseEntity.ok("Bill updated successfully");

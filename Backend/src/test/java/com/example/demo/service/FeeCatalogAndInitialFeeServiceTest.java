@@ -25,6 +25,7 @@ import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.test.util.ReflectionTestUtils;
 
 import java.time.LocalDate;
@@ -35,6 +36,7 @@ import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
@@ -85,23 +87,54 @@ class FeeCatalogAndInitialFeeServiceTest {
                 () -> service.createFeeType("XE_OTO", "Trùng mã", "xe/tháng", 1_200_000L, true, null));
         assertThrows(IllegalArgumentException.class,
                 () -> service.createFeeType("bad code!", "Sai mã", "lần", 10_000L, false, null));
+        assertThrows(IllegalArgumentException.class,
+                () -> service.createFeeType("TOO_LONG_NAME", "N".repeat(121), "lần", 10_000L, false, null));
+        assertThrows(IllegalArgumentException.class,
+                () -> service.createFeeType("TOO_LONG_UNIT", "Tên đúng", "U".repeat(41), 10_000L, false, null));
+        assertThrows(IllegalArgumentException.class,
+                () -> service.createFeeType("TOO_LONG_DESC", "Tên đúng", "lần", 10_000L, false, "D".repeat(256)));
 
         FeeType voluntary = new FeeType(2L, "DONGGOP", "Quỹ khuyến học", "đợt", null, false, true, null);
         when(feeTypeRepository.findByActiveTrue()).thenReturn(List.of(car, voluntary));
         List<FeeType> voluntaryOnly = service.listFeeTypes(false, true);
         assertEquals(1, voluntaryOnly.size());
         assertFalse(voluntaryOnly.get(0).isMandatory());
+
+        when(feeTypeRepository.findByIdForUpdate(2L)).thenReturn(Optional.of(voluntary));
+        FeeType updated = service.updateFeeType(2L, "Quỹ bắt buộc", "hộ/tháng", 50_000L, true, true, "Đổi cờ");
+        assertTrue(updated.isMandatory());
+        verify(feeTypeRepository).findByIdForUpdate(2L);
     }
 
     @Test
-    void feeCampaignServiceCreatesClosesAndReopensWhileTriggeringPendingRetries() {
+    void feeCampaignServiceEnforcesFeeTypeBindingAndSingleOpenMandatoryCampaignPerPeriod() {
         DefaultInitialFeeService mockInitialFee = mock(DefaultInitialFeeService.class);
         FeeCampaignService service = new FeeCampaignService(
-                feeCampaignRepository, pendingRequestRepository, mockInitialFee);
+                feeCampaignRepository, feeTypeRepository, pendingRequestRepository, mockInitialFee);
 
         YearMonth june = YearMonth.of(2026, 6);
+        FeeType qlType = new FeeType(1L, "QL", "Phí quản lý", "m2/tháng", 7_000L, true, true, null);
+        FeeType dgType = new FeeType(2L, "DONGGOP", "Đóng góp", "đợt", null, false, true, null);
+
+        when(feeTypeRepository.findByFeeCodeIgnoreCaseForUpdate("UNKNOWN")).thenReturn(Optional.empty());
+        assertThrows(IllegalArgumentException.class, () -> service.createCampaign(
+                "UNK-2026-06", "Sai loại phí", "UNKNOWN", june, LocalDate.of(2026, 6, 20), 70_000L, true, null));
+
+        when(feeTypeRepository.findByFeeCodeIgnoreCaseForUpdate("QL")).thenReturn(Optional.of(qlType));
+        assertThrows(IllegalArgumentException.class, () -> service.createCampaign(
+                "QL-MISMATCH", "Lệch mandatory", "QL", june, LocalDate.of(2026, 6, 20), 70_000L, false, null));
+        // Feedback #5: Overly long name (>160) or description (>255) rejected as 400 Bad Request, not 409
+        assertThrows(IllegalArgumentException.class, () -> service.createCampaign(
+                "QL-LONG-NAME", "A".repeat(161), "QL", june, LocalDate.of(2026, 6, 20), 70_000L, true, null));
+        assertThrows(IllegalArgumentException.class, () -> service.createCampaign(
+                "QL-LONG-DESC", "Tên hợp lệ", "QL", june, LocalDate.of(2026, 6, 20), 70_000L, true, "D".repeat(256)));
+
         when(feeCampaignRepository.existsByCampaignCode("QL-2026-06")).thenReturn(false, true);
-        when(feeCampaignRepository.save(any(FeeCampaign.class))).thenAnswer(inv -> {
+        FeeCampaign existingOpen = campaign("QL-2026-06", "QL", "2026-06", 70_000L);
+        when(feeCampaignRepository.findMandatoryByBillingPeriodAndFeeCodeAndStatusForUpdate(
+                "2026-06", "QL", FeeCampaignStatus.OPEN))
+                .thenReturn(List.of(), List.of(existingOpen), List.of());
+        when(feeCampaignRepository.saveAndFlush(any(FeeCampaign.class))).thenAnswer(inv -> {
             FeeCampaign c = inv.getArgument(0);
             if (c.getId() == null) c.setId(10L);
             return c;
@@ -112,19 +145,91 @@ class FeeCatalogAndInitialFeeServiceTest {
         var created = service.createCampaign(
                 "QL-2026-06", "Phí quản lý T6", "ql", june, LocalDate.of(2026, 6, 20), 70_000L, true, "Đợt T6");
         assertEquals(FeeCampaignStatus.OPEN, created.campaign().getStatus());
+        assertEquals("2026-06:QL", created.campaign().getOpenMandatoryKey());
+        assertEquals(qlType, created.campaign().getFeeType());
         assertEquals(1, created.retriedPendingItems().size());
         verify(mockInitialFee).retryPendingForPeriod(june, "QL");
 
+        // Duplicate campaignCode rejected (409)
         assertThrows(IllegalStateException.class, () -> service.createCampaign(
-                "QL-2026-06", "Trùng", "QL", june, LocalDate.of(2026, 6, 20), 70_000L, true, null));
+                "QL-2026-06", "Trùng mã đợt", "QL", june, LocalDate.of(2026, 6, 20), 70_000L, true, null));
+
+        // Second OPEN mandatory campaign for same period + feeCode rejected (409)
+        when(feeCampaignRepository.existsByCampaignCode("QL-2026-06-V2")).thenReturn(false);
+        assertThrows(IllegalStateException.class, () -> service.createCampaign(
+                "QL-2026-06-V2", "Đợt QL thứ hai", "QL", june, LocalDate.of(2026, 6, 25), 70_000L, true, null));
+
+        // Multiple OPEN voluntary contribution campaigns in same month are allowed (T06-05), keep openMandatoryKey null,
+        // and NEVER trigger mandatory pending-fee retry (Feedback #3)
+        when(feeTypeRepository.findByFeeCodeIgnoreCaseForUpdate("DONGGOP")).thenReturn(Optional.of(dgType));
+        when(feeCampaignRepository.existsByCampaignCode("T06-A")).thenReturn(false);
+        when(feeCampaignRepository.existsByCampaignCode("T06-B")).thenReturn(false);
+        var volAResult = service.createCampaign(
+                "T06-A", "Đóng góp A", "DONGGOP", june, LocalDate.of(2026, 6, 20), null, false, null);
+        FeeCampaign volA = volAResult.campaign();
+        volA.setId(20L);
+        FeeCampaign volB = service.createCampaign(
+                "T06-B", "Đóng góp B", "DONGGOP", june, LocalDate.of(2026, 6, 25), null, false, null).campaign();
+        assertEquals(FeeCampaignStatus.OPEN, volA.getStatus());
+        assertNull(volA.getOpenMandatoryKey());
+        assertTrue(volAResult.retriedPendingItems().isEmpty());
+        assertEquals(FeeCampaignStatus.OPEN, volB.getStatus());
+        assertNull(volB.getOpenMandatoryKey());
+        verify(mockInitialFee, never()).retryPendingForPeriod(june, "DONGGOP");
 
         when(feeCampaignRepository.findById(10L)).thenReturn(Optional.of(created.campaign()));
+        when(feeCampaignRepository.findByIdForUpdate(10L)).thenReturn(Optional.of(created.campaign()));
         FeeCampaign closed = service.closeCampaign(10L);
         assertEquals(FeeCampaignStatus.CLOSED, closed.getStatus());
+        assertNull(closed.getOpenMandatoryKey());
 
         var reopened = service.reopenCampaign(10L);
         assertEquals(FeeCampaignStatus.OPEN, reopened.campaign().getStatus());
+        assertEquals("2026-06:QL", reopened.campaign().getOpenMandatoryKey());
         verify(mockInitialFee, org.mockito.Mockito.times(2)).retryPendingForPeriod(june, "QL");
+
+        // R05: Reopen must reject a closed campaign if FeeType.mandatory changed afterward
+        when(feeCampaignRepository.findById(20L)).thenReturn(Optional.of(volA));
+        when(feeCampaignRepository.findByIdForUpdate(20L)).thenReturn(Optional.of(volA));
+        service.closeCampaign(20L);
+        dgType.setMandatory(true);
+        assertThrows(IllegalStateException.class, () -> service.reopenCampaign(20L));
+        assertEquals(FeeCampaignStatus.CLOSED, volA.getStatus());
+
+        // Feedback #4: Even while old voluntary volB is still OPEN, the FIRST mandatory campaign after FeeType flips to mandatory succeeds,
+        // whereas a SECOND mandatory campaign for the same period/feeCode is blocked with 409
+        when(feeCampaignRepository.existsByCampaignCode("DG-MAND-1")).thenReturn(false);
+        when(feeCampaignRepository.existsByCampaignCode("DG-MAND-2")).thenReturn(false);
+        FeeCampaign firstMandatoryDg = campaign("DG-MAND-1", "DONGGOP", "2026-06", 50_000L);
+        when(feeCampaignRepository.findMandatoryByBillingPeriodAndFeeCodeAndStatusForUpdate(
+                "2026-06", "DONGGOP", FeeCampaignStatus.OPEN))
+                .thenReturn(List.of(), List.of(firstMandatoryDg));
+        when(mockInitialFee.retryPendingForPeriod(june, "DONGGOP")).thenReturn(List.of());
+        var firstMandCreated = service.createCampaign(
+                "DG-MAND-1", "Đợt bắt buộc đầu tiên", "DONGGOP", june, LocalDate.of(2026, 6, 28), 50_000L, true, null);
+        assertEquals(FeeCampaignStatus.OPEN, firstMandCreated.campaign().getStatus());
+        assertEquals("2026-06:DONGGOP", firstMandCreated.campaign().getOpenMandatoryKey());
+        assertThrows(IllegalStateException.class, () -> service.createCampaign(
+                "DG-MAND-2", "Đợt bắt buộc thứ hai", "DONGGOP", june, LocalDate.of(2026, 6, 29), 50_000L, true, null));
+
+        // Feedback #5: Only unique-key conflicts translate to 409 IllegalStateException; other DB errors propagate as DataIntegrityViolationException
+        when(feeCampaignRepository.existsByCampaignCode("QL-RACE")).thenReturn(false);
+        when(feeCampaignRepository.findMandatoryByBillingPeriodAndFeeCodeAndStatusForUpdate(
+                "2026-06", "QL", FeeCampaignStatus.OPEN)).thenReturn(List.of());
+        when(feeCampaignRepository.saveAndFlush(any(FeeCampaign.class)))
+                .thenThrow(new DataIntegrityViolationException("insert into fee_campaigns",
+                        new java.sql.SQLException("Duplicate entry '2026-06:QL' for key 'fee_campaigns.uq_fee_campaign_open_mandatory'", "23000", 1062)));
+        assertThrows(IllegalStateException.class, () -> service.createCampaign(
+                "QL-RACE", "Đợt đua đồng thời", "QL", june, LocalDate.of(2026, 6, 25), 70_000L, true, null));
+
+        when(feeCampaignRepository.existsByCampaignCode("QL-BAD-DATA")).thenReturn(false);
+        when(feeCampaignRepository.findMandatoryByBillingPeriodAndFeeCodeAndStatusForUpdate(
+                "2026-06", "QL", FeeCampaignStatus.OPEN)).thenReturn(List.of());
+        when(feeCampaignRepository.saveAndFlush(any(FeeCampaign.class)))
+                .thenThrow(new DataIntegrityViolationException("Duplicate entry; insert into fee_campaigns(campaign_code)",
+                        new java.sql.SQLException("Duplicate entry '1' for key 'PRIMARY'", "23000", 1062)));
+        assertThrows(DataIntegrityViolationException.class, () -> service.createCampaign(
+                "QL-BAD-DATA", "Lỗi dữ liệu khác", "QL", june, LocalDate.of(2026, 6, 25), 70_000L, true, null));
     }
 
     @Test
@@ -136,7 +241,7 @@ class FeeCatalogAndInitialFeeServiceTest {
         when(managementFeePayer.findHouseholdId(5L, YearMonth.of(2026, 6))).thenReturn(Optional.of(42L));
         when(billRepository.findByIssueApartmentIdAndBillingPeriodAndFeeCode(eq(5L), eq("2026-06"), any()))
                 .thenReturn(Optional.empty());
-        when(feeCampaignRepository.findFirstByBillingPeriodAndFeeCodeAndStatusOrderByIdAsc(
+        when(feeCampaignRepository.findFirstByBillingPeriodAndFeeCodeAndMandatoryTrueAndStatusOrderByIdAsc(
                 eq("2026-06"), any(), eq(FeeCampaignStatus.OPEN)))
                 .thenReturn(Optional.empty());
         when(pendingRequestRepository.findByHouseholdIdAndBillingPeriodAndFeeCode(eq(42L), eq("2026-06"), any()))
@@ -157,7 +262,7 @@ class FeeCatalogAndInitialFeeServiceTest {
     }
 
     @Test
-    void ensureInitialFeesDoesNotChargeReplacementHouseholdInSamePeriod() {
+    void ensureInitialFeesNeverReturnsAlreadyExistsWithNullBillIdForReplacementHousehold() {
         Apartment apt = apartment(5L, "A101", 60.0);
         Household nextHousehold = household(2L, apt, LocalDate.of(2026, 6, 13), null);
         Bill existingQl = new Bill();
@@ -175,6 +280,34 @@ class FeeCatalogAndInitialFeeServiceTest {
         assertEquals(2, result.items().size());
         assertEquals(InitialFeeResult.Status.ALREADY_EXISTS, result.items().get(0).status());
         assertEquals(701L, result.items().get(0).billId());
+        assertEquals(InitialFeeResult.Status.NOT_APPLICABLE, result.items().get(1).status());
+        assertNull(result.items().get(1).billId());
+        verify(billService, never()).saveBill(any());
+
+        // Feedback #1: If replacement household B is RENTAL, it still receives THUE / NEEDS_REVIEW without issuing QL/DV
+        HouseholdOccupancyLookup occupancyLookup = mock(HouseholdOccupancyLookup.class);
+        when(occupancyLookup.findOccupancyType(2L)).thenReturn(Optional.of("RENTAL"));
+        when(pendingRequestRepository.findByHouseholdIdAndBillingPeriodAndFeeCode(2L, "2026-06", "THUE"))
+                .thenReturn(Optional.empty());
+        when(pendingRequestRepository.save(any(PendingInitialFeeRequest.class)))
+                .thenAnswer(inv -> inv.getArgument(0));
+        ReflectionTestUtils.setField(initialFeeService, "householdOccupancyLookup", occupancyLookup);
+
+        InitialFeeResult rentalReplacement = initialFeeService.ensureInitialFees(2L, LocalDate.of(2026, 6, 13));
+
+        assertEquals(3, rentalReplacement.items().size());
+        assertEquals(InitialFeeResult.Status.ALREADY_EXISTS, rentalReplacement.items().get(0).status());
+        assertEquals(701L, rentalReplacement.items().get(0).billId());
+        assertEquals(InitialFeeResult.Status.NOT_APPLICABLE, rentalReplacement.items().get(1).status());
+        assertNull(rentalReplacement.items().get(1).billId());
+        assertEquals("THUE", rentalReplacement.items().get(2).feeCode());
+        assertEquals(InitialFeeResult.Status.NEEDS_REVIEW, rentalReplacement.items().get(2).status());
+        assertNull(rentalReplacement.items().get(2).billId());
+        ArgumentCaptor<PendingInitialFeeRequest> rentPendingCaptor = ArgumentCaptor.forClass(PendingInitialFeeRequest.class);
+        verify(pendingRequestRepository).save(rentPendingCaptor.capture());
+        assertEquals(2L, rentPendingCaptor.getValue().getHouseholdId());
+        assertEquals("THUE", rentPendingCaptor.getValue().getFeeCode());
+        assertEquals(PendingInitialFeeStatus.NEEDS_REVIEW, rentPendingCaptor.getValue().getStatus());
         verify(billService, never()).saveBill(any());
     }
 
@@ -188,9 +321,9 @@ class FeeCatalogAndInitialFeeServiceTest {
         when(managementFeePayer.findHouseholdId(5L, YearMonth.of(2026, 6))).thenReturn(Optional.of(42L));
         when(billRepository.findByIssueApartmentIdAndBillingPeriodAndFeeCode(eq(5L), eq("2026-06"), any()))
                 .thenReturn(Optional.empty());
-        when(feeCampaignRepository.findFirstByBillingPeriodAndFeeCodeAndStatusOrderByIdAsc(
+        when(feeCampaignRepository.findFirstByBillingPeriodAndFeeCodeAndMandatoryTrueAndStatusOrderByIdAsc(
                 "2026-06", "QL", FeeCampaignStatus.OPEN)).thenReturn(Optional.of(openQl));
-        when(feeCampaignRepository.findFirstByBillingPeriodAndFeeCodeAndStatusOrderByIdAsc(
+        when(feeCampaignRepository.findFirstByBillingPeriodAndFeeCodeAndMandatoryTrueAndStatusOrderByIdAsc(
                 "2026-06", "DV", FeeCampaignStatus.OPEN)).thenReturn(Optional.empty());
         when(representativeHistoryRepository.findCurrent(42L, LocalDateTime.of(2026, 6, 1, 23, 59, 59)))
                 .thenReturn(Optional.empty());
@@ -207,13 +340,14 @@ class FeeCatalogAndInitialFeeServiceTest {
     }
 
     @Test
-    void ensureInitialFeesCreatesMandatoryBillsAndFlagsRentalSeparatelyWithoutGuessingNull() {
+    void ensureInitialFeesUsesManagementFeeRateNotApartmentRentPriceAndFlagsRentalSeparately() {
         Apartment apt = apartment(5L, "A101", 60.0);
         Household hh = household(42L, apt, LocalDate.of(2026, 6, 1), null);
-        FeeCampaign openQl = campaign("QL-2026-06", "QL", "2026-06", 70_000L);
+        FeeCampaign openQl = campaign("QL-2026-06", "QL", "2026-06", null);
         FeeCampaign openDv = campaign("DV-2026-06", "DV", "2026-06", null);
 
         ApartmentFeeUnit unit = new ApartmentFeeUnit();
+        unit.setApartmentPricePerM2(300_000L);
         unit.setServiceFeePerM2(15_000L);
 
         Resident head = new Resident();
@@ -232,10 +366,12 @@ class FeeCatalogAndInitialFeeServiceTest {
                 .thenReturn(Optional.empty(), Optional.of(createdQl));
         when(billRepository.findByIssueApartmentIdAndBillingPeriodAndFeeCode(5L, "2026-06", "DV"))
                 .thenReturn(Optional.empty(), Optional.of(createdDv));
-        when(feeCampaignRepository.findFirstByBillingPeriodAndFeeCodeAndStatusOrderByIdAsc(
+        when(feeCampaignRepository.findFirstByBillingPeriodAndFeeCodeAndMandatoryTrueAndStatusOrderByIdAsc(
                 "2026-06", "QL", FeeCampaignStatus.OPEN)).thenReturn(Optional.of(openQl));
-        when(feeCampaignRepository.findFirstByBillingPeriodAndFeeCodeAndStatusOrderByIdAsc(
+        when(feeCampaignRepository.findFirstByBillingPeriodAndFeeCodeAndMandatoryTrueAndStatusOrderByIdAsc(
                 "2026-06", "DV", FeeCampaignStatus.OPEN)).thenReturn(Optional.of(openDv));
+        when(feeTypeRepository.findByFeeCodeIgnoreCase("QL")).thenReturn(Optional.empty());
+        when(feeTypeRepository.findByFeeCodeIgnoreCase("DV")).thenReturn(Optional.empty());
         when(representativeHistoryRepository.findCurrent(42L, LocalDateTime.of(2026, 6, 1, 23, 59, 59)))
                 .thenReturn(Optional.of(rep));
         when(apartmentFeeUnitService.getFeeUnit()).thenReturn(unit);
@@ -259,21 +395,24 @@ class FeeCatalogAndInitialFeeServiceTest {
 
         ArgumentCaptor<BillDTO> billCaptor = ArgumentCaptor.forClass(BillDTO.class);
         verify(billService, org.mockito.Mockito.times(2)).saveBill(billCaptor.capture());
-        assertEquals(70_000d, billCaptor.getAllValues().get(0).getAmount());
+        // QL uses 7,000/m2 * 60m2 = 420,000 VND (NOT 300,000/m2 apartment rent price)
+        assertEquals(420_000d, billCaptor.getAllValues().get(0).getAmount());
         assertEquals(900_000d, billCaptor.getAllValues().get(1).getAmount());
     }
 
     @Test
-    void retryPendingForPeriodCompletesWaitingRequestsOnceCampaignOpens() {
+    void retryPendingForPeriodCompletesValidWaitingRequestAndSkipsRescheduledOrSupersededHousehold() {
         Apartment apt = apartment(5L, "A101", 60.0);
-        Household hh = household(42L, apt, LocalDate.of(2026, 6, 1), null);
-        PendingInitialFeeRequest waiting = new PendingInitialFeeRequest();
-        waiting.setId(1L);
-        waiting.setHouseholdId(42L);
-        waiting.setEffectiveFrom(LocalDate.of(2026, 6, 1));
-        waiting.setBillingPeriod("2026-06");
-        waiting.setFeeCode("QL");
-        waiting.setStatus(PendingInitialFeeStatus.WAITING_FOR_PERIOD);
+        Household validHh = household(42L, apt, LocalDate.of(2026, 6, 1), null);
+        Household movedToJuly = household(43L, apt, LocalDate.of(2026, 7, 1), null);
+        Household superseded = household(44L, apt, LocalDate.of(2026, 6, 15), null);
+        Household brokenNoApartment = household(46L, null, LocalDate.of(2026, 6, 1), null);
+
+        PendingInitialFeeRequest waitingValid = pendingRow(1L, 42L, "2026-06", "QL");
+        PendingInitialFeeRequest waitingMoved = pendingRow(2L, 43L, "2026-06", "QL");
+        PendingInitialFeeRequest waitingSuperseded = pendingRow(3L, 44L, "2026-06", "QL");
+        PendingInitialFeeRequest waitingCancelledFuture = pendingRow(4L, 45L, "2026-06", "QL");
+        PendingInitialFeeRequest waitingMissingApartment = pendingRow(5L, 46L, "2026-06", "QL");
 
         FeeCampaign openQl = campaign("QL-2026-06", "QL", "2026-06", 70_000L);
         Resident head = new Resident();
@@ -285,25 +424,212 @@ class FeeCatalogAndInitialFeeServiceTest {
 
         when(pendingRequestRepository.findByBillingPeriodAndFeeCodeAndStatusOrderByIdAsc(
                 "2026-06", "QL", PendingInitialFeeStatus.WAITING_FOR_PERIOD))
-                .thenReturn(List.of(waiting));
-        when(householdRepository.findById(42L)).thenReturn(Optional.of(hh));
+                .thenReturn(List.of(waitingValid, waitingMoved, waitingSuperseded,
+                        waitingCancelledFuture, waitingMissingApartment));
+        when(householdRepository.findById(42L)).thenReturn(Optional.of(validHh));
+        when(householdRepository.findById(43L)).thenReturn(Optional.of(movedToJuly));
+        when(householdRepository.findById(44L)).thenReturn(Optional.of(superseded));
+        // Future household 45L was deleted when its move-in schedule was cancelled via HouseholdService.cancelFutureMembership
+        when(householdRepository.findById(45L)).thenReturn(Optional.empty());
+        // Existing household 46L still exists in DB but lost its apartment reference -> NEEDS_REVIEW
+        when(householdRepository.findById(46L)).thenReturn(Optional.of(brokenNoApartment));
+        when(managementFeePayer.findHouseholdId(5L, YearMonth.of(2026, 6))).thenReturn(Optional.of(42L));
         when(billRepository.findByIssueApartmentIdAndBillingPeriodAndFeeCode(5L, "2026-06", "QL"))
-                .thenReturn(Optional.empty(), Optional.of(createdQl));
-        when(feeCampaignRepository.findFirstByBillingPeriodAndFeeCodeAndStatusOrderByIdAsc(
+                .thenReturn(Optional.empty(), Optional.of(createdQl), Optional.of(createdQl));
+        when(feeCampaignRepository.findFirstByBillingPeriodAndFeeCodeAndMandatoryTrueAndStatusOrderByIdAsc(
                 "2026-06", "QL", FeeCampaignStatus.OPEN)).thenReturn(Optional.of(openQl));
         when(representativeHistoryRepository.findCurrent(42L, LocalDateTime.of(2026, 6, 1, 23, 59, 59)))
                 .thenReturn(Optional.of(rep));
         when(billService.saveBill(any(BillDTO.class))).thenReturn(true);
         when(pendingRequestRepository.findByHouseholdIdAndBillingPeriodAndFeeCode(42L, "2026-06", "QL"))
-                .thenReturn(Optional.of(waiting));
+                .thenReturn(Optional.of(waitingValid));
 
         var items = initialFeeService.retryPendingForPeriod(YearMonth.of(2026, 6), "QL");
 
-        assertEquals(1, items.size());
+        assertEquals(5, items.size());
         assertEquals(InitialFeeResult.Status.CREATED, items.get(0).status());
         assertEquals(2001L, items.get(0).billId());
-        assertEquals(PendingInitialFeeStatus.COMPLETED, waiting.getStatus());
-        verify(pendingRequestRepository, atLeastOnce()).save(waiting);
+        assertEquals(PendingInitialFeeStatus.COMPLETED, waitingValid.getStatus());
+
+        assertEquals(InitialFeeResult.Status.NOT_APPLICABLE, items.get(1).status());
+        assertNull(items.get(1).billId());
+        assertEquals(PendingInitialFeeStatus.SKIPPED, waitingMoved.getStatus());
+
+        assertEquals(InitialFeeResult.Status.ALREADY_EXISTS, items.get(2).status());
+        assertEquals(2001L, items.get(2).billId());
+        assertEquals(PendingInitialFeeStatus.SKIPPED, waitingSuperseded.getStatus());
+
+        assertEquals(InitialFeeResult.Status.NOT_APPLICABLE, items.get(3).status());
+        assertNull(items.get(3).billId());
+        assertEquals(PendingInitialFeeStatus.SKIPPED, waitingCancelledFuture.getStatus());
+
+        assertEquals(InitialFeeResult.Status.NEEDS_REVIEW, items.get(4).status());
+        assertNull(items.get(4).billId());
+        assertEquals(PendingInitialFeeStatus.NEEDS_REVIEW, waitingMissingApartment.getStatus());
+
+        verify(billService, org.mockito.Mockito.times(1)).saveBill(any());
+        verify(pendingRequestRepository, atLeastOnce()).save(waitingValid);
+        verify(pendingRequestRepository).save(waitingCancelledFuture);
+        verify(pendingRequestRepository).save(waitingMissingApartment);
+    }
+
+    @Test
+    void ensureInitialFeesHandlesOwnerOccupiedLegacyNullAndMissingOccupancyAdapterWithoutGuessing() {
+        Apartment apt = apartment(5L, "A101", 60.0);
+        Household hh = household(42L, apt, LocalDate.of(2026, 6, 1), null);
+        FeeType qlPerM2 = new FeeType(1L, "QL", "Phí quản lý", "m2/tháng", 8_000L, true, true, null);
+        FeeType dvFlat = new FeeType(2L, "DV", "Phí dịch vụ", "hộ/tháng", 150_000L, true, true, null);
+        FeeCampaign openQl = campaign("QL-2026-06", "QL", "2026-06", null);
+        openQl.setFeeType(qlPerM2);
+        FeeCampaign openDv = campaign("DV-2026-06", "DV", "2026-06", null);
+        openDv.setFeeType(dvFlat);
+
+        Resident head = new Resident();
+        head.setId(99L);
+        HouseholdRepresentativeHistory rep = new HouseholdRepresentativeHistory();
+        rep.setResident(head);
+        Bill createdQl = new Bill();
+        createdQl.setId(3001L);
+        Bill createdDv = new Bill();
+        createdDv.setId(3002L);
+
+        when(householdRepository.findById(42L)).thenReturn(Optional.of(hh));
+        when(managementFeePayer.findHouseholdId(5L, YearMonth.of(2026, 6))).thenReturn(Optional.of(42L));
+        when(billRepository.findByIssueApartmentIdAndBillingPeriodAndFeeCode(5L, "2026-06", "QL"))
+                .thenReturn(Optional.empty(), Optional.of(createdQl),
+                        Optional.empty(), Optional.of(createdQl),
+                        Optional.empty(), Optional.of(createdQl));
+        when(billRepository.findByIssueApartmentIdAndBillingPeriodAndFeeCode(5L, "2026-06", "DV"))
+                .thenReturn(Optional.empty(), Optional.of(createdDv),
+                        Optional.empty(), Optional.of(createdDv),
+                        Optional.empty(), Optional.of(createdDv));
+        when(feeCampaignRepository.findFirstByBillingPeriodAndFeeCodeAndMandatoryTrueAndStatusOrderByIdAsc(
+                "2026-06", "QL", FeeCampaignStatus.OPEN)).thenReturn(Optional.of(openQl));
+        when(feeCampaignRepository.findFirstByBillingPeriodAndFeeCodeAndMandatoryTrueAndStatusOrderByIdAsc(
+                "2026-06", "DV", FeeCampaignStatus.OPEN)).thenReturn(Optional.of(openDv));
+        when(representativeHistoryRepository.findCurrent(42L, LocalDateTime.of(2026, 6, 1, 23, 59, 59)))
+                .thenReturn(Optional.of(rep));
+        when(billService.saveBill(any(BillDTO.class))).thenReturn(true);
+        when(pendingRequestRepository.findByHouseholdIdAndBillingPeriodAndFeeCode(eq(42L), eq("2026-06"), any()))
+                .thenReturn(Optional.empty());
+
+        // 1. Missing occupancy adapter (null) -> only QL & DV issued using FeeType rates (480,000 & 150,000)
+        ReflectionTestUtils.setField(initialFeeService, "householdOccupancyLookup", null);
+        InitialFeeResult noAdapter = initialFeeService.ensureInitialFees(42L, LocalDate.of(2026, 6, 1));
+        assertEquals(2, noAdapter.items().size());
+        assertTrue(noAdapter.items().stream().noneMatch(i -> "THUE".equals(i.feeCode())));
+
+        // 2. OWNER_OCCUPIED -> only QL & DV, no THUE
+        HouseholdOccupancyLookup lookup = mock(HouseholdOccupancyLookup.class);
+        ReflectionTestUtils.setField(initialFeeService, "householdOccupancyLookup", lookup);
+        when(lookup.findOccupancyType(42L)).thenReturn(Optional.of("OWNER_OCCUPIED"));
+        InitialFeeResult ownerResult = initialFeeService.ensureInitialFees(42L, LocalDate.of(2026, 6, 1));
+        assertEquals(2, ownerResult.items().size());
+        assertTrue(ownerResult.items().stream().noneMatch(i -> "THUE".equals(i.feeCode())));
+
+        // 3. Legacy null (Optional.empty()) -> never guesses RENTAL
+        when(lookup.findOccupancyType(42L)).thenReturn(Optional.empty());
+        InitialFeeResult legacyNullResult = initialFeeService.ensureInitialFees(42L, LocalDate.of(2026, 6, 1));
+        assertEquals(2, legacyNullResult.items().size());
+        assertTrue(legacyNullResult.items().stream().noneMatch(i -> "THUE".equals(i.feeCode())));
+
+        ArgumentCaptor<BillDTO> billCaptor = ArgumentCaptor.forClass(BillDTO.class);
+        verify(billService, org.mockito.Mockito.times(6)).saveBill(billCaptor.capture());
+        assertEquals(480_000d, billCaptor.getAllValues().get(0).getAmount());
+        assertEquals(150_000d, billCaptor.getAllValues().get(1).getAmount());
+    }
+
+    @Test
+    void ensureInitialFeesFlagsNeedsReviewWhenAreaMissingForPerM2ManagementFee() {
+        Apartment aptWithoutArea = new Apartment();
+        aptWithoutArea.setId(6L);
+        aptWithoutArea.setApartmentNumber("A102");
+        aptWithoutArea.setArea(null);
+        Household hh = household(45L, aptWithoutArea, LocalDate.of(2026, 6, 1), null);
+        FeeCampaign openQl = campaign("QL-2026-06", "QL", "2026-06", null);
+
+        Resident head = new Resident();
+        head.setId(99L);
+        HouseholdRepresentativeHistory rep = new HouseholdRepresentativeHistory();
+        rep.setResident(head);
+
+        when(householdRepository.findById(45L)).thenReturn(Optional.of(hh));
+        when(managementFeePayer.findHouseholdId(6L, YearMonth.of(2026, 6))).thenReturn(Optional.of(45L));
+        when(billRepository.findByIssueApartmentIdAndBillingPeriodAndFeeCode(eq(6L), eq("2026-06"), any()))
+                .thenReturn(Optional.empty());
+        when(feeCampaignRepository.findFirstByBillingPeriodAndFeeCodeAndMandatoryTrueAndStatusOrderByIdAsc(
+                "2026-06", "QL", FeeCampaignStatus.OPEN)).thenReturn(Optional.of(openQl));
+        when(feeCampaignRepository.findFirstByBillingPeriodAndFeeCodeAndMandatoryTrueAndStatusOrderByIdAsc(
+                "2026-06", "DV", FeeCampaignStatus.OPEN)).thenReturn(Optional.empty());
+        when(feeTypeRepository.findByFeeCodeIgnoreCase("QL")).thenReturn(Optional.empty());
+        when(representativeHistoryRepository.findCurrent(45L, LocalDateTime.of(2026, 6, 1, 23, 59, 59)))
+                .thenReturn(Optional.of(rep));
+        when(pendingRequestRepository.findByHouseholdIdAndBillingPeriodAndFeeCode(eq(45L), eq("2026-06"), any()))
+                .thenReturn(Optional.empty());
+        when(pendingRequestRepository.save(any(PendingInitialFeeRequest.class)))
+                .thenAnswer(inv -> inv.getArgument(0));
+
+        InitialFeeResult result = initialFeeService.ensureInitialFees(45L, LocalDate.of(2026, 6, 1));
+
+        assertEquals(InitialFeeResult.Status.NEEDS_REVIEW, result.items().get(0).status());
+        assertNull(result.items().get(0).billId());
+        verify(billService, never()).saveBill(any());
+    }
+
+    @Test
+    void voluntaryQlCampaignNeitherTriggersRetryNorAutoIssuesPeriodicDebt() {
+        DefaultInitialFeeService mockInitialFee = mock(DefaultInitialFeeService.class);
+        FeeCampaignService campaignService = new FeeCampaignService(
+                feeCampaignRepository, feeTypeRepository, pendingRequestRepository, mockInitialFee);
+        YearMonth june = YearMonth.of(2026, 6);
+        FeeType voluntaryQl = new FeeType(1L, "QL", "QL tự nguyện thử nghiệm", "m2/tháng", 7_000L, false, true, null);
+
+        when(feeTypeRepository.findByFeeCodeIgnoreCaseForUpdate("QL")).thenReturn(Optional.of(voluntaryQl));
+        when(feeCampaignRepository.existsByCampaignCode("QL-VOL-06")).thenReturn(false);
+        when(feeCampaignRepository.saveAndFlush(any(FeeCampaign.class))).thenAnswer(inv -> {
+            FeeCampaign c = inv.getArgument(0);
+            if (c.getId() == null) c.setId(30L);
+            return c;
+        });
+
+        var created = campaignService.createCampaign(
+                "QL-VOL-06", "QL tự nguyện", "QL", june, LocalDate.of(2026, 6, 20), 70_000L, false, null);
+        assertTrue(created.retriedPendingItems().isEmpty());
+        when(feeCampaignRepository.findById(30L)).thenReturn(Optional.of(created.campaign()));
+        when(feeCampaignRepository.findByIdForUpdate(30L)).thenReturn(Optional.of(created.campaign()));
+        campaignService.closeCampaign(30L);
+        var reopened = campaignService.reopenCampaign(30L);
+        assertTrue(reopened.retriedPendingItems().isEmpty());
+        verify(mockInitialFee, never()).retryPendingForPeriod(any(), any());
+
+        // DefaultInitialFeeService queries mandatory=true campaigns only, so a voluntary OPEN QL campaign is ignored
+        Apartment apt = apartment(5L, "A101", 60.0);
+        Household hh = household(42L, apt, LocalDate.of(2026, 6, 1), null);
+        when(householdRepository.findById(42L)).thenReturn(Optional.of(hh));
+        when(managementFeePayer.findHouseholdId(5L, june)).thenReturn(Optional.of(42L));
+        when(billRepository.findByIssueApartmentIdAndBillingPeriodAndFeeCode(eq(5L), eq("2026-06"), any()))
+                .thenReturn(Optional.empty());
+        when(feeCampaignRepository.findFirstByBillingPeriodAndFeeCodeAndMandatoryTrueAndStatusOrderByIdAsc(
+                eq("2026-06"), any(), eq(FeeCampaignStatus.OPEN))).thenReturn(Optional.empty());
+        when(pendingRequestRepository.findByHouseholdIdAndBillingPeriodAndFeeCode(eq(42L), eq("2026-06"), any()))
+                .thenReturn(Optional.empty());
+        when(pendingRequestRepository.save(any(PendingInitialFeeRequest.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        InitialFeeResult initialResult = initialFeeService.ensureInitialFees(42L, LocalDate.of(2026, 6, 1));
+        assertTrue(initialResult.items().stream().allMatch(i -> i.status() == InitialFeeResult.Status.WAITING_FOR_PERIOD));
+        verify(feeCampaignRepository, never()).findFirstByBillingPeriodAndFeeCodeAndStatusOrderByIdAsc(any(), any(), any());
+        verify(billService, never()).saveBill(any());
+    }
+
+    private PendingInitialFeeRequest pendingRow(long id, long householdId, String period, String feeCode) {
+        PendingInitialFeeRequest row = new PendingInitialFeeRequest();
+        row.setId(id);
+        row.setHouseholdId(householdId);
+        row.setEffectiveFrom(YearMonth.parse(period).atDay(1));
+        row.setBillingPeriod(period);
+        row.setFeeCode(feeCode);
+        row.setStatus(PendingInitialFeeStatus.WAITING_FOR_PERIOD);
+        return row;
     }
 
     private Apartment apartment(long id, String number, double area) {

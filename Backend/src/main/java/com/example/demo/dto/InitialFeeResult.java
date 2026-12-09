@@ -10,6 +10,6 @@ public record InitialFeeResult(List<Item> items) {
     public record Item(String feeCode, Status status, Long billId, String reason) {}
 
     public enum Status {
-        CREATED, ALREADY_EXISTS, WAITING_FOR_PERIOD, NEEDS_REVIEW
+        CREATED, ALREADY_EXISTS, WAITING_FOR_PERIOD, NEEDS_REVIEW, NOT_APPLICABLE
     }
 }
