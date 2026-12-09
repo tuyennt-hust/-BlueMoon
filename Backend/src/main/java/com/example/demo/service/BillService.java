@@ -41,6 +41,8 @@ public class BillService {
     // private SepayQrService sepayQrService;
     @Autowired
     private ApartmentFeeUnitService apartmentFeeUnitService;
+    @Autowired
+    private ApartmentService apartmentService;
 
     public List<Bill> getAllBills() {
         return billRepository.findAll();
@@ -183,6 +185,7 @@ public class BillService {
 
     @Transactional
     public void saveBill(BillDTO billDTO) {
+        Apartment apartment = apartmentService.lockApartmentByNumber(billDTO.getApartmentNumber());
         Bill bill = new Bill();
         bill.setApartmentNumber(billDTO.getApartmentNumber());
         bill.setAmount(billDTO.getAmount());
@@ -210,16 +213,13 @@ public class BillService {
         
         sendBillNotification(bill);
         
-        Apartment apartment = apartmentRepository.findByApartmentNumber(billDTO.getApartmentNumber());
-        if (apartment != null) {
-            Set<Long> billIds = apartment.getBillIds();
-            if (billIds == null) {
-                billIds = new HashSet<>();
-            }
-            billIds.add(bill.getId());
-            apartment.setBillIds(billIds);
-            apartmentRepository.save(apartment);
+        Set<Long> billIds = apartment.getBillIds();
+        if (billIds == null) {
+            billIds = new HashSet<>();
         }
+        billIds.add(bill.getId());
+        apartment.setBillIds(billIds);
+        apartmentRepository.save(apartment);
     }
 
     // public void saveParkingBill(ParkingRental rental) {
@@ -273,7 +273,9 @@ public class BillService {
     //     }
     // }
 
+    @Transactional
     public void saveApartmentBill(Apartment apartment, String message, Long fee) {
+        apartment = apartmentService.lockApartmentByNumber(apartment.getApartmentNumber());
         Bill bill = new Bill();
 
         bill.setApartmentNumber(apartment.getApartmentNumber());
