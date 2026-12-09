@@ -2,25 +2,22 @@ package com.example.demo.service;
 
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
-import org.springframework.beans.factory.annotation.Value;
 
+import java.time.Clock;
 import java.time.LocalDate;
-import java.time.ZoneId;
 
 @Component
 public class HouseholdEffectiveDateScheduler {
     private final HouseholdService householdService;
-    private final ZoneId projectTimeZone;
+    private final Clock projectClock;
 
-    public HouseholdEffectiveDateScheduler(
-            HouseholdService householdService,
-            @Value("${bluemoon.scheduling.time-zone:Asia/Ho_Chi_Minh}") String timeZone) {
+    public HouseholdEffectiveDateScheduler(HouseholdService householdService, Clock projectClock) {
         this.householdService = householdService;
-        this.projectTimeZone = ZoneId.of(timeZone);
+        this.projectClock = projectClock;
     }
 
     @Scheduled(cron = "0 5 0 * * *", zone = "${bluemoon.scheduling.time-zone:Asia/Ho_Chi_Minh}")
     public void synchronizeApartmentStatuses() {
-        householdService.synchronizeApartmentStatuses(LocalDate.now(projectTimeZone));
+        householdService.synchronizeApartmentStatuses(LocalDate.now(projectClock));
     }
 }

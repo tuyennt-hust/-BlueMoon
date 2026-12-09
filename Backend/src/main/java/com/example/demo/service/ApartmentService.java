@@ -3,13 +3,10 @@ package com.example.demo.service;
 import com.example.demo.dto.ApartmentDTO;
 import com.example.demo.dto.ResidentDTO;
 import com.example.demo.entity.Apartment;
-import com.example.demo.entity.ApartmentFeeUnit;
 import com.example.demo.entity.Bill;
 import com.example.demo.entity.Resident;
 import com.example.demo.enums.ApartmentStatus;
 import com.example.demo.enums.ApartmentType;
-import com.example.demo.enums.BillStatus;
-import com.example.demo.enums.BillType;
 import com.example.demo.repository.ApartmentRepository;
 import com.example.demo.repository.BillRepository;
 import com.example.demo.repository.HouseholdRepository;
@@ -33,10 +30,6 @@ public class ApartmentService {
 
     @Autowired
     private ApartmentRepository apartmentRepository;
-    @Autowired
-    private BillService billService;
-    @Autowired
-    private ApartmentFeeUnitService apartmentFeeUnitService;
     @Autowired
     private ResidentRepository residentRepository;
     @Autowired
@@ -95,9 +88,17 @@ public class ApartmentService {
         apartmentRepository.save(apartment);
     }
 
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public void updateApartment(ApartmentDTO apartmentDTO) {
         Apartment apartment = apartmentRepository.findById(apartmentDTO.getId())
                 .orElseThrow(() -> new RuntimeException("Căn hộ không tồn tại"));
+        entityManager.lock(apartment, LockModeType.PESSIMISTIC_WRITE);
+        String currentApartmentNumber = apartment.getApartmentNumber();
+        if (!Objects.equals(currentApartmentNumber, apartmentDTO.getApartmentNumber())
+                && hasResidentOrBillLinks(apartment, currentApartmentNumber)) {
+            throw new IllegalStateException(
+                    "Không thể đổi số căn hộ khi căn còn liên kết cư dân hoặc hóa đơn lịch sử");
+        }
         apartment.setApartmentNumber(apartmentDTO.getApartmentNumber());
         apartment.setRoomNumber(apartmentDTO.getRoomNumber());
         apartment.setFloor(apartmentDTO.getFloor());
@@ -117,10 +118,6 @@ public class ApartmentService {
                 residentIds.remove(resident.getId());
                 apartment.setResidentIds(residentIds);
 
-                if (residentIds.isEmpty() && apartment.getStatus() == ApartmentStatus.RENT) {
-                    apartment.setStatus(ApartmentStatus.VACANT);
-                }
-
                 apartmentRepository.save(apartment);
             }
         }
@@ -135,25 +132,10 @@ public class ApartmentService {
             if (residentIds == null) {
                 residentIds = new HashSet<>();
             }
-            boolean isFirstResident = residentIds.isEmpty();
-
             residentIds.add(resident.getId());
             apartment.setResidentIds(residentIds);
 
-            if (isFirstResident && apartment.getStatus() == ApartmentStatus.VACANT) {
-                apartment.setStatus(ApartmentStatus.RENT);
-            }
-
             apartmentRepository.save(apartment);
-
-            if (isFirstResident){
-                ApartmentFeeUnit apartmentFeeUnit = apartmentFeeUnitService.getFeeUnit();
-                if (apartment.getStatus() == ApartmentStatus.RENT) {
-                    billService.saveApartmentBill(apartment, "phí thuê căn hộ " + apartment.getApartmentNumber(), apartmentFeeUnit.getApartmentPricePerM2());
-                }
-                billService.saveApartmentBill(apartment, "phí dịch vụ căn hộ" + apartment.getApartmentNumber(), apartmentFeeUnit.getServiceFeePerM2());
-                billService.saveApartmentBill(apartment, "phí quản lý căn hộ" + apartment.getApartmentNumber(), 7000L);
-            }
         }
     }
     
@@ -219,6 +201,14 @@ public class ApartmentService {
 
     private boolean hasEntries(Collection<?> entries) {
         return entries != null && !entries.isEmpty();
+    }
+
+    private boolean hasResidentOrBillLinks(Apartment apartment, String apartmentNumber) {
+        boolean hasResidentLinks = hasEntries(apartment.getResidentIds())
+                || !residentRepository.findByApartmentNumber(apartmentNumber).isEmpty();
+        boolean hasBillLinks = hasEntries(apartment.getBillIds()) || billRepository.findAll().stream()
+                .anyMatch(bill -> Objects.equals(bill.getApartmentNumber(), apartmentNumber));
+        return hasResidentLinks || hasBillLinks;
     }
     
     // Phương thức filter căn hộ

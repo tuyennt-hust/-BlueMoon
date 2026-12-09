@@ -66,8 +66,12 @@ public class AdminListApartmentController {
         if (apartmentService.getApartmentById(apartmentDTO.getId()).isEmpty()) {
             return ResponseEntity.status(HttpStatus.NOT_FOUND).body("Apartment not found");
         }
-        apartmentService.updateApartment(apartmentDTO);
-        return ResponseEntity.ok("Apartment updated successfully");
+        try {
+            apartmentService.updateApartment(apartmentDTO);
+            return ResponseEntity.ok("Apartment updated successfully");
+        } catch (IllegalStateException exception) {
+            return ResponseEntity.status(HttpStatus.CONFLICT).body(exception.getMessage());
+        }
     }
 
     @DeleteMapping("/delete/{id}")

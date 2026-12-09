@@ -319,3 +319,15 @@ Các nội dung dưới đây là đề xuất TV2 chuẩn bị phản hồi câ
 TV5 đồng ý hướng triển khai `SchedulingConfig` dùng chung, có property bật/tắt, mặc định tắt khi kiểm thử và timezone `Asia/Ho_Chi_Minh`. Chưa bật scheduler toàn hệ thống cho tới khi TV3 kiểm soát luồng nhắc hóa đơn lịch sử trong `BillService.sendPaymentReminders`. TV5 đồng ý cột nullable `Household.initial_fee_status`: `NULL` cho dữ liệu legacy (không tự động xử lý), `PENDING` cho hộ mới chờ xử lý, `COMPLETED` chỉ sau khi phí đã tạo hoặc được xác minh đủ. Khóa phí theo căn/kỳ/mã là `apartmentId + period + feeCode`. TV2 phụ trách entity/enum và xử lý trạng thái căn theo ngày; TV3 phụ trách service/phí; TV5 review migration và kiểm thử. INT-06A vẫn DRAFT; không chạy migration hoặc tự kích hoạt luồng sinh phí.
 
 Mã TV2 hiện có entity/enum trạng thái phí, tạo hộ mới với `PENDING`, và scheduler chỉ đồng bộ trạng thái căn hộ; scheduler mặc định tắt. Không suy diễn `occupancyType = NULL` của dữ liệu cũ; giữ nguyên trạng thái căn để đối soát. Chưa tích hợp `InitialFeeService` vì TV3 chưa bàn giao interface/implementation và quy tắc hoàn tất. Việc sửa số căn hộ còn cần chốt cách bảo vệ liên kết legacy `Resident.apartmentNumbers` và hóa đơn snapshot trước khi sửa `ApartmentService` (SHARED: TV1, TV3 bị ảnh hưởng; TV4 xác nhận hóa đơn giữ `apartmentNumber`).
+
+### Xử lý review commit `13fc8af` (2026-12-09)
+
+| Finding | Cách xử lý TV2 | Phối hợp/giới hạn |
+|---|---|---|
+| R01 | Khi không có Household hiệu lực nhưng một trong hai phía legacy còn liên kết cư dân, giữ nguyên `ApartmentStatus` và ghi log để đối soát. | Không xóa liên kết legacy. |
+| R02 | Khi đổi số căn, kiểm tra cả `Apartment.residentIds`, `Resident.apartmentNumbers`, `Apartment.billIds` và `Bill.apartmentNumber`; nếu còn liên kết thì trả HTTP 409. Các thuộc tính khác vẫn sửa được khi giữ nguyên số căn. | TV1 đồng ý. Không sửa snapshot hóa đơn. |
+| R03 | Bỏ tự chuyển trạng thái và phát sinh hóa đơn trong luồng legacy thêm/xóa cư dân; trạng thái và phí do Household/luồng phí đã thống nhất quản lý. | TV3 đồng ý. Liên kết legacy vẫn được cập nhật để tương thích. |
+| R04 | Chưa sao chép/tích hợp `InitialFeeService`. | TV3 đã push commit `d79176d`; chờ TV5 review và hướng dẫn INT-06B. |
+| R05 | `HouseholdService` và scheduler dùng cùng bean `Clock` theo `Asia/Ho_Chi_Minh`; scheduler vẫn mặc định tắt. | Có test 00:05 Việt Nam khi timezone JVM là UTC. |
+
+Không chạy migration hoặc thay đổi snapshot hóa đơn. Kiểm thử MySQL chưa chạy vì máy hiện không có `TEST_DB_URL` và cổng MySQL local không sẵn sàng.
