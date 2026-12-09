@@ -18,6 +18,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.jpa.domain.Specification;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
 import com.example.demo.dto.BillDTO;
@@ -212,7 +213,7 @@ public class BillService {
         }
     }
 
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public boolean saveBill(BillDTO billDTO) {
         return issueBill(billDTO, true);
     }
@@ -451,7 +452,7 @@ public class BillService {
     //     }
     // }
 
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public void saveApartmentBill(Apartment apartment, String message, Long fee) {
         // Existing resident-import callers pass these two labels, not a fee code or period.
         String number = apartment.getApartmentNumber();
@@ -572,7 +573,7 @@ public class BillService {
         }
     }
 
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public void updateBill(Long id, BillDTO bill) {
         validateWholeVndAmount(bill.getAmount());
         Bill existing = billRepository.findByIdForUpdate(id)
@@ -587,7 +588,7 @@ public class BillService {
         billRepository.updateBill(id, bill.getBillType(), bill.getAmount(), bill.getDueDate(), bill.getDescription());
     }
 
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public void deleteBill(Long id) {
         Bill bill = billRepository.findByIdForUpdate(id).orElse(null);
         if (bill != null) {
@@ -598,20 +599,21 @@ public class BillService {
                 throw new IllegalStateException("Không thể xóa hóa đơn đã thanh toán hoặc đã phát sinh giao dịch");
             }
             resolveApartmentForBill(bill).ifPresent(apartment -> {
-                Apartment targetApartment = (apartmentService != null && apartment.getApartmentNumber() != null)
-                        ? apartmentService.lockApartmentByNumber(apartment.getApartmentNumber())
-                        : apartment;
-                Set<Long> billIds = targetApartment.getBillIds();
+                if (entityManager != null) {
+                    entityManager.lock(apartment, LockModeType.PESSIMISTIC_WRITE);
+                    entityManager.refresh(apartment, LockModeType.PESSIMISTIC_WRITE);
+                }
+                Set<Long> billIds = apartment.getBillIds();
                 if (billIds != null && billIds.remove(bill.getId())) {
-                    targetApartment.setBillIds(billIds);
-                    apartmentRepository.save(targetApartment);
+                    apartment.setBillIds(billIds);
+                    apartmentRepository.save(apartment);
                 }
             });
             billRepository.deleteById(id);
         }
     }
 
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public Bill cancelBill(Long billId) {
         Bill bill = billRepository.findByIdForUpdate(billId)
                 .orElseThrow(() -> new IllegalArgumentException("Không tìm thấy hóa đơn"));
@@ -665,7 +667,7 @@ public class BillService {
         }
     }
 
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public Bill regenerateQrCode(Long billId) {
         Bill bill = billRepository.findByIdForUpdate(billId)
             .orElseThrow(() -> new IllegalArgumentException("Không tìm thấy hóa đơn"));
@@ -714,7 +716,7 @@ public class BillService {
         }
     }
 
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public Bill settleBill(Long billId, PaymentMethod paymentMethod, String transactionId, String actor) {
         if (paymentMethod == null) {
             throw new IllegalArgumentException("Phương thức thanh toán không được để trống");
@@ -746,7 +748,7 @@ public class BillService {
         return bill;
     }
 
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public Bill confirmPayment(Long billId, String username, boolean isAdmin) {
         if (!isAdmin) {
             throw new SecurityException("Chỉ admin mới có quyền xác nhận thanh toán thủ công");

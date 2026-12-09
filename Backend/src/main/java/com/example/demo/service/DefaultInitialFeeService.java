@@ -20,6 +20,7 @@ import com.example.demo.repository.HouseholdRepresentativeHistoryRepository;
 import com.example.demo.repository.PendingInitialFeeRequestRepository;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Clock;
@@ -81,7 +82,7 @@ public class DefaultInitialFeeService implements InitialFeeService {
     }
 
     @Override
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public InitialFeeResult ensureInitialFees(Long householdId, LocalDate effectiveFrom) {
         if (householdId == null || effectiveFrom == null) {
             throw new IllegalArgumentException("householdId và effectiveFrom không được để trống");
@@ -209,7 +210,7 @@ public class DefaultInitialFeeService implements InitialFeeService {
         }
     }
 
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public List<InitialFeeResult.Item> retryPendingForPeriod(YearMonth period, String feeCode) {
         if (period == null || feeCode == null || feeCode.isBlank()) {
             return List.of();
