@@ -38,10 +38,10 @@ TV5 phê duyệt BD-01 đến BD-04 ngày 06/12/2026. Các owner liên quan còn
 | Chốt loại phí, kỳ thu, chống trùng và API `/utility-bills`, `/fee-units`, `/bills/batch` | TV3 | TV2, TV4, TV5 | DRAFT. Hai màn hình tiện ích chưa gắn route |
 | Hoàn thiện và xác minh SePay đầu cuối, lịch sử và thống kê | TV4 | TV1–3, TV5 | Yêu cầu SePay thực tế đã thống nhất. BM-03 còn mở. Luồng QR/SePay chưa triển khai trong baseline và còn phụ thuộc thiết kế đối soát, cấu hình và môi trường xác minh |
 | BM-01 và BM-04 | TV1 | TV5 | Đăng nhập sai trả HTTP 500 khi chạy. Rà mã thấy handler đăng nhập ghi dữ liệu xác thực và phản hồi ra console |
-| BM-02 và thao tác trên navbar | TV5 | TV1, TV2 | Gửi và lịch sử thông báo thủ công đã qua. Đọc trên navbar trả HTTP 404. Đánh dấu đọc/xóa chưa có mapping tương ứng được xác nhận |
+| BM-02 và thao tác trên navbar | TV5 | TV1, TV2 | INT-03-DOC ghi nghiệm thu **PASS WITH LIMITATIONS**. Còn đo chu kỳ polling trên trình duyệt, kiểm tra đổi tài khoản thủ công và xác nhận hoàn tất dọn dữ liệu thử. [Kết quả nghiệm thu](#int-03-doc--nghiệm-thu-notification) |
 | Mở rộng kiểm thử và bằng chứng chất lượng | TV5 | TV1–4 | Còn sửa/xóa/kích hoạt/vô hiệu hóa cư dân, xóa/xuất hóa đơn, tạo đợt/tạo lô, thống kê và thiết kế ca hộp đen/hộp trắng theo Chương 9 |
 | Rà hướng dẫn local, dữ liệu demo giả và hướng dẫn sử dụng | TV5 | TV1–4 | Đã xác minh baseline Windows. Còn lỗi Maven Wrapper khi cache chứa dấu cách và cảnh báo ESLint |
-| Rà dependency và đề xuất CI | TV5 | TV1–4 | Audit frontend ngày 04/12 ghi 33 mục. Chưa có kết quả audit Maven/image Docker trong baseline. CI là đề xuất chờ duyệt |
+| Rà dependency và đề xuất CI | TV5 | TV1–4 | INT-04A/B rà npm, Maven/OSV và gỡ `sharp` không dùng. Audit npm hiện còn 61 mục, gồm một critical ở chuỗi dev server. Còn xác minh image và chốt phương án CRA, Router, Spring Boot. Xem [báo cáo dependency](DEPENDENCY_SECURITY_REPORT.md) |
 | Duyệt bộ tài liệu INT-02C.1 trước commit | TV5 | TV1–4 | Phương hướng INT-02C đã được TV5 duyệt. Baseline đã ẩn danh, checklist, ma trận và backlog sơ bộ chờ rà soát tại working tree |
 
 ## Lịch sử
@@ -55,11 +55,56 @@ TV5 phê duyệt BD-01 đến BD-04 ngày 06/12/2026. Các owner liên quan còn
 | 2026-12-04 | INT-02B, kiểm thử baseline trên `cc5b9e3` | TV5 chạy Backend và Chrome với schema MySQL thử riêng. 24 ca gồm 16 PASS, 2 FAIL (AUTH-03 và NOTI-02), 1 BLOCKED (AUTH-06), 3 NOT TESTED và 2 NOT IMPLEMENTED. BM-01 và BM-02 có bằng chứng runtime. BM-03 có quan sát mở dialog và đối chiếu mã. BM-04 là phát hiện tĩnh. Audit frontend ghi 33 mục (1 critical, 19 high, 4 moderate, 9 low). Xem [báo cáo baseline](BASELINE_TEST_REPORT.md) |
 | 2026-12-05 | INT-02C, rà soát baseline và tính nhất quán | Hoàn thành đối chiếu hai DOCX, xác nhận số ca, mã BM-01 đến BM-04 và tổng audit từ JSON local. TV5 đã duyệt phương hướng đối chiếu 35 bài và ma trận MH-01 đến MH-11. Điểm ẩn danh tên gọi nội bộ được xử lý tại INT-02C.1 |
 | 2026-12-05 | INT-02C.1, chốt baseline và thiết lập truy vết | TV5 hoàn thành ẩn danh [baseline](BASELINE_TEST_REPORT.md), giữ nguyên bằng chứng ngày 04/12 tại `cc5b9e3`. Tạo [checklist 35 bài](COURSE_CHECKLIST.md), [ma trận MH-01 đến MH-11](REQUIREMENTS_TRACEABILITY.md) và [Product Backlog sơ bộ](PRODUCT_BACKLOG.md). Đã kiểm tra mã ca, số đếm, phạm vi file và `git diff --check`. Lượt này kiểm tra tài liệu. Hình nhúng trong DOCX chưa được đối chiếu trực quan. Bản chi tiết và các mục PROPOSED chờ duyệt trước commit |
+| 2026-12-06 | INT-04A/B, rà và xử lý dependency | TV5 gỡ `sharp` khỏi manifest và lockfile Frontend. `npm audit` đầy đủ và `--omit=dev` cùng giảm 62 xuống 61 mục. Đã chạy `npm ci`, `npm ls`, build, Jest, smoke giao diện đăng nhập và Maven dependency tree với OSV. Build và smoke giao diện qua, Jest không có ca. Xem [báo cáo dependency](DEPENDENCY_SECURITY_REPORT.md) để biết kết quả theo từng phiên bản npm và phần chưa xác minh. Chờ TV5 review |
 | 2026-12-05 | TV2 — rà mô hình nghiệp vụ ERD và báo cáo phê duyệt | TV2 ghi nhận đã trao đổi với TV1, TV3, TV4 và TV5 về mô hình hộ, cư dân, lịch sử cư trú và nguyên tắc liên kết hóa đơn. TV2 cập nhật `docs/ERD.md` làm cơ sở lập kế hoạch triển khai. Xác nhận độc lập của các owner còn chờ đối chiếu. TV2 chưa xác minh schema MySQL, migration, API contract hoặc runtime, chưa sửa mã nguồn và chưa chạy build/test. |
 | 2026-12-06 | PR-02-FIX, xử lý xung đột nhật ký | TV5 xử lý hai vùng trong `docs/TASK_LOG.md` ở worktree riêng và ghi BD-01 đến BD-04 đã được TV5 phê duyệt. Kiểm tra Git gồm trạng thái index, marker, đối chiếu staged diff với `HEAD` và `MERGE_HEAD`, `git diff --check` và `git diff --cached --check`. Chờ TV5 duyệt bản xử lý và owner xác nhận thiết kế. Build và runtime không chạy trong lượt này. |
-
 | 2026-12-07 | PR-03-FINAL-FIX, TV5 | TV5 bổ sung bản sửa trên `5373f60` cho hủy lịch chuyển căn, đối soát hóa đơn chưa có đại diện trước khi ngừng tài khoản và quyền admin tại `mark-paid`. Sửa HouseholdService, UserService, repository, API quản trị và chuỗi bảo mật của các luồng này. Chạy `mvn clean package` với Java 17, Maven 3.9.9 và MySQL thử cô lập. Suite 27/27, gồm 10 ca tích hợp mới. API contract vẫn DRAFT, chờ TV1/TV3 xác nhận bản sửa. Tích hợp thanh toán thực tế tiếp tục thuộc TV4. [PR #3](https://github.com/tuyennt-hust/-BlueMoon/pull/3) |
+| 2026-12-08 | INT-SYNC và INT-06A, TV5 | TV5 đồng bộ thủ công từ `add752d` đến `8e0b069`. Preflight xác nhận working tree sạch và `origin/main` (`3bc9942`) là tổ tiên của HEAD. Cập nhật `docs/API_CONTRACT.md` (Household và hợp đồng phí DRAFT), `docs/TEST_PLAN.md` (T06-01 đến T06-07) và nhật ký này. Kiểm tra bằng `git diff --check`, `git diff --stat` và `git status --short`. Chưa tạo schema hoặc kiểm thử runtime. Chờ TV5 nghiệm thu tài liệu và TV2–TV3 chốt các quyết định còn mở. |
+| 2026-12-08 | INT-TEST-01A, TV5 | Từ `111a7e0`, thêm `application-test.properties` và `TestDataSourceConfiguration`, áp dụng profile `test` cho `DemoApplicationTests` và `HouseholdBillingIntegrationTests`. Datasource chỉ dùng `bluemoon_test` với tài khoản `bluemoon_tester` đã được TV5 chuẩn bị. Cập nhật hướng dẫn PowerShell trong `docs/TEST_PLAN.md` và ghi kết quả trong nhật ký này. Kiểm tra whitespace và phạm vi diff bằng Git. Cấu hình đã hoàn thành, chưa chạy Maven hoặc kiểm thử hành vi fail-fast và kết nối runtime. |
+| 2026-12-08 | INT-TEST-01C, TV5 | Ghi bằng chứng runtime vào `docs/TEST_PLAN.md`. TV5 dùng Maven 3.9.9 trực tiếp từ cache sau khi Wrapper gặp lỗi đường dẫn Windows có dấu cách. Lần đầu có 11 lỗi xác thực MySQL, JDBC kết nối thành công sau khi xác minh tài khoản và nhập lại mật khẩu. Log regression trên profile `test` và schema `bluemoon_test` ghi 27/27, 0 failures, 0 errors, 0 skipped và `BUILD SUCCESS`. TV5 xác nhận ENV-01 đến ENV-03 báo `BUILD FAILURE` và recovery thành công. Tại thời điểm INT-TEST-01C, ba ca fail-fast còn chờ log nguyên nhân. Lượt cập nhật chỉ kiểm tra bằng `git diff --check`, `git diff --stat` và `git status --short`. [Chi tiết kiểm chứng](TEST_PLAN.md#int-test-01c--kiểm-chứng-runtime) |
+| 2026-12-08 | PR-06-FIX-B/C, TV5 | TV5 chạy lại ENV-01 đến ENV-03 và RECOVERY. Bằng chứng local tại `Backend/target/pr06-evidence/` đã được TV5 và ChatGPT đối chiếu. Cả bốn ca đạt PASS. Cập nhật `docs/TEST_PLAN.md` với nguyên nhân fail-fast, hướng dẫn chuẩn bị MySQL test và cách gọi Maven từ cache trên Windows. Ghi kết quả trong nhật ký này, giữ regression 27/27. Lượt cập nhật tài liệu chỉ chạy `git diff --check`, `git diff --stat` và `git status --short`. [Chi tiết kiểm chứng](TEST_PLAN.md#int-test-01c--kiểm-chứng-runtime) |
+| 2026-12-08 | INT-03B.1, TV5 | Trên `29ae9b4`, bổ sung `NotificationController`, hai DTO, truy vấn theo người nhận trong `NotificationRepository` và transaction trong `NotificationService` cho bốn API inbox. `NotificationIntegrationTests` bao phủ N01–N12 và tài khoản inactive qua Security/JWT hiện hành, dùng profile `test`. Kiểm tra bằng `git status --short`, `git diff --check` và `git diff --stat`. Test **NOT RUN**, chưa xác minh runtime hoặc kết nối navbar. |
+| 2026-12-08 | INT-03B.2, TV5 | Trên `cc37c57`, cập nhật `NavbarLinksAdmin.js` và Admin Profile `Notifications.js`, chia sẻ kiểm tra HTTP và quản lý phiên qua `useNotificationInbox.js`. Navbar polling 180 giây, chặn phản hồi cũ sau thao tác ghi và giới hạn điều hướng theo route đã khai báo. Thêm `NotificationInbox.test.js` cho F01–F12. Kiểm tra bằng `git status --short`, `git diff --check` và `git diff --stat`. Test Frontend **NOT RUN**, chờ nghiệm thu đầu cuối. |
+| 2026-12-08 | INT-03-DOC, TV5 | Ghi bằng chứng nghiệm thu Notification do TV5 cung cấp và bổ sung đối soát chỉ đọc TV2-S03A vào báo cáo migration. Lượt này chỉ cập nhật tài liệu và kiểm tra diff Git. [Kết quả nghiệm thu](#int-03-doc--nghiệm-thu-notification) · [Đối soát TV2-S03A](DATABASE_MIGRATION_REPORT.md#10-bổ-sung-đối-soát-chỉ-đọc-tv2-s03a) |
+
+### INT-03-DOC — Nghiệm thu Notification
+
+**PASS WITH LIMITATIONS.** Bằng chứng ngày 08/12/2026 do TV5 cung cấp. Phạm vi trình duyệt giới hạn ở các bước được ghi bên dưới.
+
+| Phạm vi | Kết quả và bằng chứng |
+|---|---|
+| Backend | Commit `cc37c57` (`feat: implement secure notification inbox APIs`). Suite Notification 14/14 PASS và regression Backend 41/41 PASS trên MySQL `bluemoon_test` cô lập. Cả hai lượt có 0 failures, 0 errors, 0 skipped. Các ca cô lập theo người nhận và kiểm soát truy cập đạt |
+| Frontend | `NotificationInbox.test.js` 21/21 PASS. Production build **PASS WITH WARNINGS**. Cảnh báo biên dịch có sẵn nằm ngoài phạm vi Notification. Jest ghi cảnh báo future flag của React Router. Dependency giữ nguyên |
+| E01–E09 | **PASS** theo quan sát và xác nhận của người thực hiện |
+| E10 | **PARTIAL**. Quan sát thấy polling hoạt động. Test tự động bao phủ chu kỳ `180000 ms`. Chưa đo chính xác chu kỳ trên trình duyệt |
+| E11 | **BLOCKED** với ca đổi tài khoản thủ công. Test tự động về phiên và cô lập dữ liệu đã đạt. Chưa xác nhận có thể đăng nhập bằng các fixture hiện có, và đăng ký công khai gặp `Authentication failed` |
+| E12 | **PASS** trong phạm vi thao tác xóa thông báo đã thử. Người thực hiện quan sát thấy console không có lỗi mới trong thao tác đó |
+
+Tổng nghiệm thu trình duyệt **10 PASS, 1 PARTIAL, 1 BLOCKED**.
+
+**Dọn dữ liệu thử — PENDING CONFIRMATION.** Tạo 5 thông báo tạm cho resident ID `1`. Hai thông báo đã được xóa trong lượt kiểm thử trình duyệt. Ba thông báo còn lại (`39`, `40`, `41`) được xác nhận đã đọc và được xóa trong phạm vi transaction MySQL, với 3 dòng bị ảnh hưởng. Còn chờ người thực hiện xác nhận lệnh `COMMIT` đã hoàn tất và truy vấn kiểm tra trả về 0 bản ghi thử còn lại.
+
+### Phát hiện liên module ngoài phạm vi nghiệm thu Notification
+
+- **BM-01 (TV1).** Đăng nhập sai trả HTTP 500.
+- **TV2-F09.** `GET /api/apartments/list` trả HTTP 500.
+- **TV1-F05.** `validateForm()` trong quản lý tài khoản gọi `trim()` trên giá trị `undefined`.
+- **TV1-F06.** API đăng ký trả lỗi dạng văn bản thuần trong khi Frontend chờ JSON. Phản hồi quan sát được là `Runtime Exception occurred: Authentication failed`. Xác thực SMTP là nguyên nhân nghi ngờ và còn chờ xác minh.
+- **Tích hợp route.** Các đích điều hướng thông báo legacy cần được rà lại trong lượt tích hợp sau.
+
+### Finding INT-06A chờ TV2 xác nhận
+
+- `HouseholdService.statusFor` tại `a9a7fb7` có thể ánh xạ `occupancyType = null` của hộ đang cư trú thành `OCCUPIED`. TV2 xác nhận cách xử lý dữ liệu legacy trước khi dùng trạng thái này trong tích hợp phí.
+- `docs/members/tv2/DECISIONS.md` còn một mục chờ xác nhận dùng khóa cũ theo `householdId`. TV2 đối chiếu và đồng bộ mục đó với `TRANS-07` và `APT-02`, dùng `apartmentId + period + feeCode`.
 
 ## Cách cập nhật
 
 Mỗi mục mới ghi ngày, mã công việc, chủ trì, thay đổi chính, trạng thái, quyết định/điểm chờ, lệnh kiểm tra đã chạy và PR nếu có. Các thay đổi lớn về kiến trúc, dependency hoặc xóa chức năng cần có kế hoạch được đồng ý trước. Khi bối cảnh thay đổi, cập nhật [PROJECT_CONTEXT.md](PROJECT_CONTEXT.md).
+
+| 2026-12-08 | INT-MIGRATION-01A–F, TV5 | Khảo sát read-only MySQL local và đối chiếu JPA/ERD tại `edc458c`. Dev 11 bảng, test 15 bảng/92 cột; 29 cột thiếu ở dev theo chiều so sánh đã chạy. Test có 30 ràng buộc, 28 index; D01–D16 đạt 14 PASS, 2 REVIEW do 5 hóa đơn thiếu ít nhất một snapshot, 0 FAIL theo tiêu chí khảo sát. Ghi 20 finding và đề xuất Expand–Migrate–Validate–Contract; chưa thực thi migration, chưa sửa DB/code, chưa chạy lại Maven. Còn chốt schema, owner và kiểm thử trên bản sao. [Báo cáo khảo sát](DATABASE_MIGRATION_REPORT.md). |
+
+| 2026-12-08 | INT-03B.1-R/T/REG, TV5 | Code review PASS. NotificationIntegrationTests đạt 14/14, 0 failures/errors/skipped, BUILD SUCCESS (49.758s). Regression toàn Backend đạt 41/41, 0 failures/errors/skipped, BUILD SUCCESS (28.639s). Frontend và kiểm thử tích hợp đầu cuối còn chờ nghiệm thu. |
+
+### 2026-12-09 — TV5-COORD-02
+
+Ánh xạ tường minh sáu property SePay trong `application.properties` sau khi đối chiếu `PaymentService` tại `a3e741d`. `SEPAY_API_KEY` dành cho tích hợp API sau này và hiện chưa được service dùng. Cập nhật `LOCAL_SETUP.md` với cách đặt và dọn biến SePay trong PowerShell, phân biệt mock với xác minh thực tế, và thay chỉ dẫn `DB_URL` cho integration test bằng `TEST_DB_*` trên `bluemoon_test` cùng `APP_JWT_SECRET`. Kiểm tra tĩnh bằng `git diff --check`, `git diff --stat`, `git diff --name-only` và rà diff ba file. PR #5 của TV4 chưa merge. Xác minh SePay runtime **NOT RUN**. Không có migration database.

@@ -69,13 +69,82 @@ Get-Content -LiteralPath .env.local | ForEach-Object {
 }
 ```
 
-Chỉ cần cấu hình SMTP khi kiểm tra gửi OTP. Để chạy `.mvnw.cmd test` hoặc `& $mvn.FullName -B -ntp test`, dùng một schema MySQL thử riêng qua `DB_URL`. Test khởi tạo Spring context và có thể tạo bảng, seed dữ liệu.
+Chỉ cần cấu hình SMTP khi kiểm tra gửi OTP.
 
 Khởi động backend:
 
 ```powershell
 .\mvnw.cmd spring-boot:run
 ```
+
+### Cấu hình SePay
+
+`main` chưa có triển khai thanh toán của TV4 trong PR #5. Các biến dưới đây chuẩn bị cho nhánh có `PaymentService` của TV4.
+
+| Biến | Mục đích |
+| --- | --- |
+| `SEPAY_ACCOUNT_NUMBER` | Số tài khoản nhận tiền dùng để tạo QR |
+| `SEPAY_BANK_NAME` | Tên ngân hàng hiển thị trong thông tin thanh toán |
+| `SEPAY_BANK_CODE` | Mã ngân hàng dùng để tạo QR |
+| `SEPAY_API_KEY` | Khóa dành cho tích hợp gọi API SePay sau này. Có thể để trống vì `PaymentService` hiện chưa dùng |
+| `SEPAY_WEBHOOK_API_KEY` | Khóa để backend xác thực webhook đến qua header `Authorization: Apikey <khóa webhook>` |
+| `SEPAY_QR_URL` | URL gốc tạo QR. Có thể bỏ qua để dùng `https://qr.sepay.vn/img` |
+
+Đặt biến trong một PowerShell riêng trước khi chạy backend có tích hợp TV4. `$env:` chỉ đặt biến cho phiên hiện tại và các tiến trình con. Nhập khóa qua prompt ẩn và dùng giá trị mẫu khi kiểm thử bằng mock.
+
+```powershell
+$env:SEPAY_ACCOUNT_NUMBER = '<số tài khoản nhận tiền>'
+$env:SEPAY_BANK_NAME = '<tên ngân hàng>'
+$env:SEPAY_BANK_CODE = '<mã ngân hàng>'
+# $env:SEPAY_QR_URL = '<URL gốc tạo QR tùy chọn>'
+
+$sepaySecretNames = @('SEPAY_WEBHOOK_API_KEY')
+# $sepaySecretNames += 'SEPAY_API_KEY'  # Chỉ khi cần cho tích hợp API sau này.
+foreach ($sepaySecretName in $sepaySecretNames) {
+    $sepaySecret = Read-Host "Nhập $sepaySecretName" -AsSecureString
+    try {
+        $sepaySecretValue = [pscredential]::new($sepaySecretName, $sepaySecret).GetNetworkCredential().Password
+        [Environment]::SetEnvironmentVariable($sepaySecretName, $sepaySecretValue, 'Process')
+    } finally {
+        $sepaySecret.Dispose()
+        Remove-Variable sepaySecretValue -ErrorAction SilentlyContinue
+    }
+}
+```
+
+Sau khi dừng backend, dọn biến tạm trong cùng PowerShell hoặc đóng phiên đó.
+
+```powershell
+Remove-Item Env:SEPAY_ACCOUNT_NUMBER, Env:SEPAY_BANK_NAME, Env:SEPAY_BANK_CODE, `
+    Env:SEPAY_API_KEY, Env:SEPAY_WEBHOOK_API_KEY, Env:SEPAY_QR_URL -ErrorAction SilentlyContinue
+```
+
+Kiểm thử mock dùng dữ liệu giả và webhook mô phỏng. Xác minh SePay thực tế cần bản tích hợp TV4, cấu hình tài khoản nhận tiền và endpoint webhook mà SePay truy cập được để đối soát một giao dịch thử từ QR đến cập nhật hóa đơn. SePay E2E **NOT RUN** trong TV5-COORD-02.
+
+### Chạy kiểm thử tích hợp backend
+
+Các test Spring tích hợp hiện có dùng profile `test`. Chạy suite trên `bluemoon_test` bằng tài khoản `bluemoon_tester` đã chuẩn bị theo kế hoạch kiểm thử. Tuyệt đối không chạy integration test trên `bluemoon_db` hoặc dùng `DB_URL` để cấu hình datasource test. [Kế hoạch kiểm thử](docs/TEST_PLAN.md#chạy-suite-backend-với-mysql-cô-lập)
+
+Chạy từ thư mục `Backend` trong một PowerShell riêng. Ví dụ tạo khóa JWT ngẫu nhiên cho tiến trình test và dọn các biến tạm khi kết thúc.
+
+```powershell
+try {
+    $env:TEST_DB_URL = 'jdbc:mysql://127.0.0.1:3306/bluemoon_test'
+    $env:TEST_DB_USERNAME = 'bluemoon_tester'
+    $testPassword = Read-Host 'Mật khẩu MySQL của bluemoon_tester' -AsSecureString
+    $env:TEST_DB_PASSWORD = [pscredential]::new($env:TEST_DB_USERNAME, $testPassword).GetNetworkCredential().Password
+    $testJwtBytes = New-Object byte[] 32
+    $testJwtRandom = [System.Security.Cryptography.RandomNumberGenerator]::Create()
+    try { $testJwtRandom.GetBytes($testJwtBytes) } finally { $testJwtRandom.Dispose() }
+    $env:APP_JWT_SECRET = [Convert]::ToBase64String($testJwtBytes)
+    .\mvnw.cmd test
+} finally {
+    Remove-Item Env:TEST_DB_URL, Env:TEST_DB_USERNAME, Env:TEST_DB_PASSWORD, Env:APP_JWT_SECRET -ErrorAction SilentlyContinue
+    if ($testPassword) { $testPassword.Dispose() }
+}
+```
+
+Nếu Wrapper gặp lỗi đường dẫn trên Windows, thay dòng chạy test bằng `& $mvn.FullName -B -ntp test` theo cách tìm Maven ở trên.
 
 ## 3. Khởi động frontend
 
