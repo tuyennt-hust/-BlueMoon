@@ -50,7 +50,7 @@ class UserServiceTest {
         userService.addUser(request);
 
         InOrder order = inOrder(apartmentService, residentRepository);
-        order.verify(apartmentService).lockApartmentByNumber("A-7");
+        order.verify(apartmentService).lockApartmentsForUpdate(java.util.Set.of("A-7"));
         order.verify(residentRepository).save(org.mockito.ArgumentMatchers.any(Resident.class));
     }
 

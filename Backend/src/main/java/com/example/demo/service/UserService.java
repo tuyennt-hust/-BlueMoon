@@ -135,9 +135,7 @@ public class UserService {
             userUpdate.setRole(user.getRole());
 
             Resident resident = residentRepository.findById(userUpdate.getResidentId()).get();
-            apartmentService.deleteResident(resident);
-            resident.setApartmentNumbers(user.getApartmentNumbers());
-            apartmentService.updateResident(resident);
+            apartmentService.updateResident(resident, user);
 
             userRepository.save(userUpdate);
             residentRepository.save(resident);
@@ -193,11 +191,7 @@ public class UserService {
     }
 
     private void lockRequestedApartments(Set<String> apartmentNumbers) {
-        if (apartmentNumbers == null) {
-            return;
-        }
-        apartmentNumbers.stream().filter(Objects::nonNull).distinct().sorted()
-                .forEach(apartmentService::lockApartmentByNumber);
+        apartmentService.lockApartmentsForUpdate(apartmentNumbers);
     }
 
     public List<Bill> getUnpaidBillsForRestrictedUser(String username) {
