@@ -548,9 +548,9 @@ class HouseholdBillingIntegrationTests {
 
         billing.sendPaymentReminders();
 
-        assertThat(notifications.findByResidentOrderByCreatedAtDesc(originalHead))
+        assertThat(notifications.findByResident_IdOrderByCreatedAtDescIdDesc(originalHead.getId()))
                 .anyMatch(n -> ("/bills/" + snapshotBill.getId() + "/payment").equals(n.getLinkAPI()));
-        assertThat(notifications.findByResidentOrderByCreatedAtDesc(newHead)).isEmpty();
+        assertThat(notifications.findByResident_IdOrderByCreatedAtDescIdDesc(newHead.getId())).isEmpty();
     }
 
     @Test
@@ -730,7 +730,7 @@ class HouseholdBillingIntegrationTests {
             ReflectionTestUtils.setField(billing, "clock", previousClock);
         }
 
-        List<String> sentLinks = notifications.findByResidentOrderByCreatedAtDesc(originalHead).stream()
+        List<String> sentLinks = notifications.findByResident_IdOrderByCreatedAtDescIdDesc(originalHead.getId()).stream()
                 .map(n -> n.getLinkAPI())
                 .toList();
         assertThat(sentLinks).contains(
@@ -742,7 +742,7 @@ class HouseholdBillingIntegrationTests {
                 "/bills/" + paidInWindow.getId() + "/payment",
                 "/bills/" + cancelledInWindow.getId() + "/payment",
                 "/bills/" + missingSnapshotInWindow.getId() + "/payment");
-        assertThat(notifications.findByResidentOrderByCreatedAtDesc(replacementHead)).isEmpty();
+        assertThat(notifications.findByResident_IdOrderByCreatedAtDescIdDesc(replacementHead.getId())).isEmpty();
     }
 
     @Test
