@@ -167,6 +167,22 @@ class ApartmentServiceTest {
         verify(apartmentRepository).save(apartment);
     }
 
+    @Test
+    void deletingResidentThroughUserServiceOverloadRemovesApartmentSideLink() {
+        Apartment apartment = apartment();
+        apartment.setResidentIds(new HashSet<>(Set.of(4L)));
+        Resident resident = new Resident();
+        resident.setId(4L);
+        resident.setApartmentNumbers(new HashSet<>(Set.of("A-7")));
+        when(apartmentRepository.findByApartmentNumber("A-7")).thenReturn(apartment);
+
+        apartmentService.deleteResident(resident);
+
+        assertEquals(Set.of(), resident.getApartmentNumbers());
+        assertEquals(Set.of(), apartment.getResidentIds());
+        verify(apartmentRepository).save(apartment);
+    }
+
     private static Apartment apartment() {
         Apartment apartment = new Apartment();
         apartment.setId(7L);

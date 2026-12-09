@@ -31,6 +31,7 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
+import java.util.TimeZone;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
@@ -338,6 +339,42 @@ class HouseholdServiceTest {
         verify(householdMemberRepository, never()).findByResidentIdOrderByStartDateDesc(12L);
         verify(representativeHistoryRepository).deleteByHouseholdId(30L);
         verify(householdRepository).delete(futureHousehold);
+    }
+
+    @Test
+    void cancellingFutureResidenceAt0005VietnamUsesProjectDateWhenJvmIsUtc() {
+        TimeZone previousJvmTimeZone = TimeZone.getDefault();
+        TimeZone.setDefault(TimeZone.getTimeZone("UTC"));
+        try {
+            Instant instantAt0005Vietnam = Instant.parse("2026-12-08T17:05:00Z");
+            Clock projectClock = Clock.fixed(instantAt0005Vietnam, ZoneId.of("Asia/Ho_Chi_Minh"));
+            householdService = new HouseholdService(apartmentRepository, residentRepository, householdRepository,
+                    householdMemberRepository, representativeHistoryRepository, projectClock);
+            ReflectionTestUtils.setField(householdService, "entityManager", entityManager);
+
+            LocalDate projectToday = LocalDate.of(2026, 12, 9);
+            LocalDate scheduledStart = projectToday.plusDays(10);
+            Apartment destinationApartment = apartment(8L);
+            Household futureHousehold = household(30L, destinationApartment, scheduledStart);
+            Resident resident = resident(12L);
+            HouseholdMember futureStay = member(41L, futureHousehold, resident, HouseholdRole.HEAD,
+                    scheduledStart, null);
+
+            when(householdMemberRepository.findByIdWithDetails(41L)).thenReturn(Optional.of(futureStay));
+            when(apartmentRepository.findById(8L)).thenReturn(Optional.of(destinationApartment));
+            when(householdRepository.findByIdForUpdate(30L)).thenReturn(Optional.of(futureHousehold));
+            when(residentRepository.findById(12L)).thenReturn(Optional.of(resident));
+            when(householdMemberRepository.findByIdWithDetailsForUpdate(41L)).thenReturn(Optional.of(futureStay));
+            when(householdMemberRepository.existsByPreviousMembershipId(41L)).thenReturn(false);
+            when(householdMemberRepository.findByHouseholdIdOrderByStartDateAsc(30L)).thenReturn(List.of());
+
+            householdService.cancelFutureMembership(41L);
+
+            verify(householdMemberRepository).delete(futureStay);
+            verify(householdRepository).delete(futureHousehold);
+        } finally {
+            TimeZone.setDefault(previousJvmTimeZone);
+        }
     }
 
     @Test

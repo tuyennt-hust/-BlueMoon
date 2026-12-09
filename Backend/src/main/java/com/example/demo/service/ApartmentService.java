@@ -18,6 +18,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.jpa.domain.Specification;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Isolation;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDate;
@@ -93,6 +94,7 @@ public class ApartmentService {
         Apartment apartment = apartmentRepository.findById(apartmentDTO.getId())
                 .orElseThrow(() -> new RuntimeException("Căn hộ không tồn tại"));
         entityManager.lock(apartment, LockModeType.PESSIMISTIC_WRITE);
+        entityManager.refresh(apartment, LockModeType.PESSIMISTIC_WRITE);
         String currentApartmentNumber = apartment.getApartmentNumber();
         if (!Objects.equals(currentApartmentNumber, apartmentDTO.getApartmentNumber())
                 && hasResidentOrBillLinks(apartment, currentApartmentNumber)) {
@@ -108,10 +110,15 @@ public class ApartmentService {
         apartmentRepository.save(apartment);
     }
 
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public void deleteResident(Set<String> apartmentNumbers, Resident resident) {
-        resident.getApartmentNumbers().removeAll(apartmentNumbers);
+        Map<String, Apartment> apartments = lockApartmentsByNumber(apartmentNumbers);
+        Set<String> residentApartmentNumbers = resident.getApartmentNumbers() == null
+                ? new HashSet<>() : new HashSet<>(resident.getApartmentNumbers());
+        residentApartmentNumbers.removeAll(apartmentNumbers);
+        resident.setApartmentNumbers(residentApartmentNumbers);
         for (String apartmentNumber : apartmentNumbers) {
-            Apartment apartment = getApartmentByNumber(apartmentNumber);
+            Apartment apartment = apartments.get(apartmentNumber);
 
             Set<Long> residentIds = apartment.getResidentIds();
             if (residentIds != null) {
@@ -123,10 +130,15 @@ public class ApartmentService {
         }
     }
     
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public void updateResident(Set<String> apartmentNumbers, Resident resident) {
-        resident.getApartmentNumbers().addAll(apartmentNumbers);
+        Map<String, Apartment> apartments = lockApartmentsByNumber(apartmentNumbers);
+        Set<String> residentApartmentNumbers = resident.getApartmentNumbers() == null
+                ? new HashSet<>() : new HashSet<>(resident.getApartmentNumbers());
+        residentApartmentNumbers.addAll(apartmentNumbers);
+        resident.setApartmentNumbers(residentApartmentNumbers);
         for (String apartmentNumber : apartmentNumbers) {
-            Apartment apartment = getApartmentByNumber(apartmentNumber);
+            Apartment apartment = apartments.get(apartmentNumber);
 
             Set<Long> residentIds = apartment.getResidentIds();
             if (residentIds == null) {
@@ -139,6 +151,7 @@ public class ApartmentService {
         }
     }
     
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public void updateResident(Resident resident, ResidentDTO userDTO) {
         Set<String> A = resident.getApartmentNumbers();
         Set<String> B = userDTO.getApartmentNumbers();
@@ -162,14 +175,64 @@ public class ApartmentService {
 //        residentRepository.save(resident);
     }
 
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public void deleteResident(Resident resident) {
-        Set<String> apartmentNumbers = resident.getApartmentNumbers();
+        Set<String> apartmentNumbers = resident.getApartmentNumbers() == null
+                ? Collections.emptySet()
+                : new HashSet<>(resident.getApartmentNumbers());
         deleteResident(apartmentNumbers, resident);
     }
 
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public void updateResident(Resident resident) {
         Set<String> apartmentNumbers = resident.getApartmentNumbers();
         updateResident(apartmentNumbers, resident);
+    }
+
+    @Transactional(propagation = Propagation.MANDATORY)
+    public Apartment lockApartmentByNumber(String expectedApartmentNumber) {
+        Apartment apartment = apartmentRepository.findByApartmentNumber(expectedApartmentNumber);
+        if (apartment == null) {
+            throw new IllegalStateException(
+                    "Không tìm thấy căn hộ theo số căn đã gửi; dữ liệu có thể vừa thay đổi");
+        }
+        entityManager.lock(apartment, LockModeType.PESSIMISTIC_WRITE);
+        entityManager.refresh(apartment, LockModeType.PESSIMISTIC_WRITE);
+        if (!Objects.equals(expectedApartmentNumber, apartment.getApartmentNumber())) {
+            throw new IllegalStateException("Số căn hộ đã thay đổi trong khi xử lý; hãy tải lại dữ liệu");
+        }
+        return apartment;
+    }
+
+    private Map<String, Apartment> lockApartmentsByNumber(Collection<String> apartmentNumbers) {
+        if (apartmentNumbers == null || apartmentNumbers.isEmpty()) {
+            return Collections.emptyMap();
+        }
+        List<String> requestedNumbers = apartmentNumbers.stream()
+                .filter(Objects::nonNull).distinct().toList();
+        Map<String, Apartment> previews = new HashMap<>();
+        for (String number : requestedNumbers) {
+            Apartment preview = apartmentRepository.findByApartmentNumber(number);
+            if (preview == null) {
+                throw new IllegalStateException(
+                        "Không tìm thấy căn hộ theo số căn đã gửi; dữ liệu có thể vừa thay đổi");
+            }
+            previews.put(number, preview);
+        }
+
+        Map<String, Apartment> lockedApartments = new LinkedHashMap<>();
+        previews.entrySet().stream().sorted(Comparator.comparing(entry -> entry.getValue().getId()))
+                .forEach(entry -> {
+                    Apartment apartment = entry.getValue();
+                    entityManager.lock(apartment, LockModeType.PESSIMISTIC_WRITE);
+                    entityManager.refresh(apartment, LockModeType.PESSIMISTIC_WRITE);
+                    if (!Objects.equals(entry.getKey(), apartment.getApartmentNumber())) {
+                        throw new IllegalStateException(
+                                "Số căn hộ đã thay đổi trong khi xử lý; hãy tải lại dữ liệu");
+                    }
+                    lockedApartments.put(entry.getKey(), apartment);
+                });
+        return lockedApartments;
     }
 
     // Xóa căn hộ theo ID

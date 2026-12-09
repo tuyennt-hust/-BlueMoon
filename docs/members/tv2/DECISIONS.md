@@ -318,7 +318,7 @@ Các nội dung dưới đây là đề xuất TV2 chuẩn bị phản hồi câ
 
 TV5 đồng ý hướng triển khai `SchedulingConfig` dùng chung, có property bật/tắt, mặc định tắt khi kiểm thử và timezone `Asia/Ho_Chi_Minh`. Chưa bật scheduler toàn hệ thống cho tới khi TV3 kiểm soát luồng nhắc hóa đơn lịch sử trong `BillService.sendPaymentReminders`. TV5 đồng ý cột nullable `Household.initial_fee_status`: `NULL` cho dữ liệu legacy (không tự động xử lý), `PENDING` cho hộ mới chờ xử lý, `COMPLETED` chỉ sau khi phí đã tạo hoặc được xác minh đủ. Khóa phí theo căn/kỳ/mã là `apartmentId + period + feeCode`. TV2 phụ trách entity/enum và xử lý trạng thái căn theo ngày; TV3 phụ trách service/phí; TV5 review migration và kiểm thử. INT-06A vẫn DRAFT; không chạy migration hoặc tự kích hoạt luồng sinh phí.
 
-Mã TV2 hiện có entity/enum trạng thái phí, tạo hộ mới với `PENDING`, và scheduler chỉ đồng bộ trạng thái căn hộ; scheduler mặc định tắt. Không suy diễn `occupancyType = NULL` của dữ liệu cũ; giữ nguyên trạng thái căn để đối soát. Chưa tích hợp `InitialFeeService` vì TV3 chưa bàn giao interface/implementation và quy tắc hoàn tất. Việc sửa số căn hộ còn cần chốt cách bảo vệ liên kết legacy `Resident.apartmentNumbers` và hóa đơn snapshot trước khi sửa `ApartmentService` (SHARED: TV1, TV3 bị ảnh hưởng; TV4 xác nhận hóa đơn giữ `apartmentNumber`).
+Mã TV2 hiện có entity/enum trạng thái phí, tạo hộ mới với `PENDING`, và scheduler chỉ đồng bộ trạng thái căn hộ; scheduler mặc định tắt. Không suy diễn `occupancyType = NULL` của dữ liệu cũ; giữ nguyên trạng thái căn để đối soát. Chưa tích hợp `InitialFeeService` vì TV5 đang review phần TV3 và chưa điều phối INT-06B. R02 đã chặn đổi số căn khi còn liên kết cư dân/hóa đơn với sự đồng ý của TV1/TV3; giữ nguyên số căn thì vẫn sửa được thuộc tính khác.
 
 ### Xử lý review commit `13fc8af` (2026-12-09)
 
@@ -331,3 +331,37 @@ Mã TV2 hiện có entity/enum trạng thái phí, tạo hộ mới với `PENDI
 | R05 | `HouseholdService` và scheduler dùng cùng bean `Clock` theo `Asia/Ho_Chi_Minh`; scheduler vẫn mặc định tắt. | Có test 00:05 Việt Nam khi timezone JVM là UTC. |
 
 Không chạy migration hoặc thay đổi snapshot hóa đơn. Kiểm thử MySQL chưa chạy vì máy hiện không có `TEST_DB_URL` và cổng MySQL local không sẵn sàng.
+
+### TV4 xác nhận luồng hóa đơn/thanh toán (2026-12-09)
+
+TV4 xác nhận giao dịch gắn `Bill` bằng `PaymentTransaction.bill_id`; checkout và xác nhận tiền mặt nhận `Bill.id`. Quyền thanh toán/lịch sử dùng `representativeResidentIdAtIssue` tại lúc phát hành, không tra cư dân hiện ở căn. Hóa đơn lập bù có thể thanh toán khi còn tồn tại, `UNPAID`, có mã tham chiếu và snapshot đại diện hợp lệ; tài khoản cũ còn phải được TV1 cho phép truy cập giới hạn. Không xóa/tạo lại hóa đơn hoặc đổi snapshot khi chuyển hộ.
+
+Có chênh lệch trong mô tả của TV4 về việc `Bill` chưa có `householdId`: kiểm tra mã nguồn trên `origin/main` (`2216ce4`) và `origin/feature/tv4-payment` (`a3e741d`) cho thấy `Bill` có `householdId` và `representativeResidentIdAtIssue`; `BillService.snapshotHouseholdRepresentative` gán hai trường khi tìm được hộ và lịch sử đại diện. Đây là bằng chứng mã nguồn, chưa xác nhận cột DB đã migration hay API/DTO đã trả `householdId`. Cần TV4 chỉ rõ nhánh/commit hoặc lớp dữ liệu mà nhận xét “chưa có householdId” đề cập. Không thay đổi ERD/API contract DRAFT trong lúc chờ làm rõ.
+
+Lưu ý triển khai cần TV3 rà: `snapshotHouseholdRepresentative` chọn hộ theo ngày `Bill.createdAt`. Với hóa đơn lập bù, cần bảo đảm ngày/hộ trách nhiệm được truyền đúng theo lần cư trú chịu phí, không vô tình gắn vào hộ hiện tại; thiếu căn cứ đại diện thì để đối soát, không tự gán người đang ở.
+
+### TV3 xác nhận quy tắc phí ban đầu và T06 (2026-12-09)
+
+Các xác nhận dưới đây cập nhật và thay thế trạng thái “chờ TV3” trong FEE-PROP-01–05. Quy tắc nghiệp vụ đã thống nhất; tại thời điểm TV3 gửi trả lời, interface/implementation và kiểm thử T06 chưa được bàn giao. Nhánh TV3 hiện đã có các commit nêu bên dưới, nhưng chưa được TV5 review/điều phối tích hợp.
+
+- TV2 gọi `InitialFeeService.ensureInitialFees(householdId, effectiveFrom)` khi lịch đến hạn; lịch nhập lùi gọi ngay với ngày hiệu lực gốc. Trước mỗi lần gọi, đọc lại lịch, bỏ lịch hủy và lấy ngày mới nếu đã dời. TV3 dự kiến bàn giao interface/kết quả/ví dụ ở commit đầu, xử lý và test ở commit thứ hai; chưa có SHA hoặc ngày bàn giao.
+- Phí quản lý tháng tính một lần, không chia ngày: hộ ở đầu kỳ chịu; nếu căn trống đầu kỳ thì hộ đầu tiên vào trong kỳ chịu. Tạm vắng không đổi phí. Phí thuê chỉ áp dụng `RENTAL`; nếu thiếu căn cứ tính tiền thuê giữa kỳ thì riêng khoản thuê chuyển `NEEDS_REVIEW`, còn phí quản lý vẫn phát hành.
+- Khi chưa mở kỳ, TV3 lưu yêu cầu theo hộ gốc, ngày hiệu lực và khoản phí, trả `WAITING_FOR_PERIOD` và tự thử lại khi kỳ mở. Nếu hộ cũ đã kết thúc, chỉ lập bù theo lịch sử hộ cũ khi đủ căn cứ; nếu thiếu thì `NEEDS_REVIEW`, không chuyển khoản nợ sang hộ mới.
+- Khóa chống trùng phí bắt buộc theo căn/kỳ là `apartmentId + period + feeCode`; khoản đóng góp dùng `householdId + campaignId`. Trùng trả `ALREADY_EXISTS`, giữ hóa đơn cũ; hai chiến dịch cùng loại tách riêng, không ghi nợ hộ không tham gia.
+- Tiêu chí T06: chạy lại lô 100 khi 80 đã commit phải trả 20 mới, 80 đã có, 0 lỗi; chạy đồng thời hai admin thì mỗi khóa chỉ có một hóa đơn. API trả `created`, `alreadyExists`, `failed` và chi tiết lỗi. Đây là tiêu chí nghiệm thu, chưa phải kết quả test đã chạy.
+
+Trên `origin/feature/tv3-billing` hiện đã có interface/implementation ở `6d54ecd` (`InitialFeeService`, `DefaultInitialFeeService`, `InitialFeeResult`) và commit bàn giao `d79176d`. Đây mới là nhánh TV3; chưa được TV5 review/điều phối tích hợp INT-06B nên TV2 chưa nối service vào scheduler. Trước khi tích hợp, TV3/TV5 cần chốt cách ánh xạ kết quả từng khoản (đặc biệt `NEEDS_REVIEW`) với `Household.initialFeeStatus`, để scheduler không thử lại vô hạn hoặc đánh dấu `COMPLETED` khi còn phí chưa giải quyết. Cũng cần bảo đảm xử lý `WAITING_FOR_PERIOD` được TV3 tự retry như đã thống nhất.
+
+### TV5 cập nhật review/migration (2026-12-09)
+
+TV5 nhắc lại chưa bật scheduler toàn hệ thống cho tới khi TV3 kiểm soát `BillService.sendPaymentReminders`; `SchedulingConfig` vẫn có cờ bật/tắt và mặc định tắt trong test. Giữ `Household.initial_fee_status` nullable theo ba trạng thái `NULL` legacy, `PENDING`, `COMPLETED`; không kích hoạt sinh phí trước khi interface/quy tắc hoàn tất của TV3 sẵn sàng. INT-06A vẫn DRAFT.
+
+TV5 báo migration assessment tại commit `29ae9b4` đạt 14/16 PASS, 2 REVIEW và chưa chạy migration; MySQL `bluemoon_test` của TV5 có sẵn và regression backend gần nhất họ chạy đạt 41/41. Đây là kết quả từ máy TV5, không phải kết quả local. TV5 dự kiến chạy test nhánh TV2 riêng; cần gửi họ commit hiện tại `f685c57` để review/test sau các sửa R01–R03/R05. Không chạy migration trên máy TV2.
+
+### Xử lý review bổ sung R02/R03/R05 (2026-12-09)
+
+TV1 và TV3 đồng ý dùng cùng khóa hàng `Apartment` theo ID trong các luồng ghi liên quan. Khi đổi số căn, TV2 khóa theo ID, làm mới entity sau khi lấy khóa rồi kiểm tra lại số căn và liên kết; khi thêm/xóa liên kết cư dân và tạo hóa đơn, các luồng giữ khóa căn hộ trong cùng transaction. Khóa nhiều căn theo ID tăng dần để tránh khác thứ tự khóa giữa các luồng. Không đổi snapshot hóa đơn.
+
+R03: overload `ApartmentService.deleteResident(Resident)` sao chép tập số căn trước khi gỡ liên kết, rồi cập nhật liên kết ở phía `Apartment`; thêm test gọi đúng overload mà `UserService` dùng. Luồng đồng bộ cư dân legacy trong `ResidentController` cũng chuyển sang phương thức cập nhật có khóa và không tự đặt trạng thái căn.
+
+R05: thêm test hủy lịch cư trú lúc 00:05 `Asia/Ho_Chi_Minh` trong khi timezone JVM là UTC. Bộ unit/controller mục tiêu đạt 32/32 PASS. Hai test concurrency MySQL cho thêm cư dân/tạo hóa đơn đồng thời với đổi số căn đã được thêm và biên dịch thành công nhưng chưa chạy: `TEST_DB_URL`, `TEST_DB_USERNAME`, `TEST_DB_PASSWORD` chưa cấu hình và cổng 3306 không hoạt động. R04 tiếp tục DEFERRED sang INT-06B; không migration, không bật scheduler và chưa push các thay đổi review này.

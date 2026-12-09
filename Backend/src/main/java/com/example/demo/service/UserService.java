@@ -47,7 +47,9 @@ public class UserService {
 
 
 
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public void addUser(UserDTO request) {
+        lockRequestedApartments(request.getApartmentNumbers());
         Resident resident = new Resident();
         resident.setFullName(request.getFullName());
         resident.setAge(request.getAge());
@@ -62,7 +64,9 @@ public class UserService {
         user.setPassword(passwordEncoder.encode(request.getPassword()));
         userRepository.save(user);
     }
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public void addUser(ManualUserDTO request) {
+        lockRequestedApartments(request.getApartmentNumbers());
         Resident resident = new Resident();
         resident.setFullName(request.getFullName());
         resident.setAge(request.getAge());
@@ -123,6 +127,7 @@ public class UserService {
         return false;
     }
 
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public boolean updateUser(Long id, ResidentDTO user) {
         Optional<User> userOptional = userRepository.findById(id);
         if (userOptional.isPresent()) {
@@ -185,6 +190,14 @@ public class UserService {
             throw new AccountBillingConflictException(
                     "Cần đối soát hóa đơn chưa thanh toán chưa xác định được đại diện trước khi xóa hoặc vô hiệu hóa tài khoản.");
         }
+    }
+
+    private void lockRequestedApartments(Set<String> apartmentNumbers) {
+        if (apartmentNumbers == null) {
+            return;
+        }
+        apartmentNumbers.stream().filter(Objects::nonNull).distinct().sorted()
+                .forEach(apartmentService::lockApartmentByNumber);
     }
 
     public List<Bill> getUnpaidBillsForRestrictedUser(String username) {
