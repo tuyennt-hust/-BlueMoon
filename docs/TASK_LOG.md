@@ -108,3 +108,9 @@ Mỗi mục mới ghi ngày, mã công việc, chủ trì, thay đổi chính, t
 ### 2026-12-09 — TV5-COORD-02
 
 Ánh xạ tường minh sáu property SePay trong `application.properties` sau khi đối chiếu `PaymentService` tại `a3e741d`. `SEPAY_API_KEY` dành cho tích hợp API sau này và hiện chưa được service dùng. Cập nhật `LOCAL_SETUP.md` với cách đặt và dọn biến SePay trong PowerShell, phân biệt mock với xác minh thực tế, và thay chỉ dẫn `DB_URL` cho integration test bằng `TEST_DB_*` trên `bluemoon_test` cùng `APP_JWT_SECRET`. Kiểm tra tĩnh bằng `git diff --check`, `git diff --stat`, `git diff --name-only` và rà diff ba file. PR #5 của TV4 chưa merge. Xác minh SePay runtime **NOT RUN**. Không có migration database.
+
+### 2026-12-09 — INT-05A và INT-05B, TV5
+
+- **INT-05A — DESIGN COMPLETE.** Chốt hai job CI độc lập, MySQL test dùng riêng cho Backend và chính sách chạy GitHub Actions.
+- **INT-05B — STATIC VERIFIED.** Thêm `.github/workflows/ci.yml` với MySQL test, bộ lọc DDL/SQL, artifact Surefire đã lọc và job Frontend dùng Node.js 24/npm 10.8.2. Cập nhật hướng dẫn trong `LOCAL_SETUP.md` và tiêu chí nghiệm thu trong `docs/TEST_PLAN.md`. Kiểm tra YAML, cú pháp Bash, dữ liệu giả cho bộ lọc log và báo cáo, cùng `git diff --check`. GitHub Actions runtime **NOT RUN**, chờ INT-05C sau khi TV5 duyệt.
+- **INT-05B-FIX — STATIC VERIFIED.** Thêm `main` vào trigger `push` (CI-R01) và kiểm tra SQLState lớp `22` cùng MySQL `1265/01000` trong log Hibernate (CI-R03). Kiểm tra YAML, cú pháp Bash, log giả và whitespace. CI-R05 đã được TV5 xác minh PASS. GitHub Actions runtime **NOT RUN**.

@@ -1,0 +1,175 @@
+name: BlueMoon CI
+
+on:
+  push:
+    branches:
+      - main
+      - 'feature/**'
+      - 'feat/**'
+      - 'fix/**'
+      - 'docs/**'
+      - 'test/**'
+      - 'chore/**'
+      - 'ci/**'
+      - 'refactor/**'
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  backend:
+    name: Backend CI
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    defaults:
+      run:
+        shell: bash
+        working-directory: Backend
+    services:
+      mysql:
+        image: mysql:8.4.13.1
+        env:
+          MYSQL_DATABASE: bluemoon_test
+          MYSQL_USER: bluemoon_tester
+          MYSQL_PASSWORD: ci-only-bluemoon-db
+          MYSQL_ROOT_PASSWORD: ci-only-bluemoon-root
+          MYSQL_ROOT_HOST: localhost
+        ports:
+          - '127.0.0.1:3306:3306'
+        options: >-
+          --health-cmd="MYSQL_PWD=$MYSQL_PASSWORD mysql --protocol=tcp --host=127.0.0.1 --user=$MYSQL_USER --database=$MYSQL_DATABASE --execute='SELECT 1'"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-start-period=30s
+          --health-retries=15
+
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: maven
+          cache-dependency-path: |
+            Backend/pom.xml
+            Backend/.mvn/wrapper/maven-wrapper.properties
+
+      - name: Run Backend tests and check SQL diagnostics
+        id: backend_tests
+        env:
+          TEST_DB_URL: jdbc:mysql://127.0.0.1:3306/bluemoon_test
+          TEST_DB_USERNAME: bluemoon_tester
+          TEST_DB_PASSWORD: ci-only-bluemoon-db
+          BLUEMOON_SCHEDULING_ENABLED: 'false'
+          MAIL_USERNAME: ''
+          MAIL_PASSWORD: ''
+        run: |
+          APP_JWT_SECRET="$(openssl rand -base64 32)"
+          printf '::add-mask::%s\n' "$APP_JWT_SECRET"
+          export APP_JWT_SECRET
+
+          chmod +x mvnw
+          ./mvnw -version
+          log="$RUNNER_TEMP/bluemoon-maven-test.log"
+          status=0
+          ./mvnw -B -ntp test 2>&1 | tee "$log" || status=$?
+
+          # Match the Hibernate diagnostic header rather than text in a test response.
+          # MySQL reports Data truncated as 1265 / 01000, outside SQLState class 22.
+          jdbc_header='^([[:digit:]][^[:space:]]*[[:space:]]+(WARN|ERROR)[[:space:]]+(.*[[:space:]])?)?([[:alnum:]_$]+\.)*SqlExceptionHelper[[:space:]]*(:|--)[[:space:]]*SQL Error:[[:space:]]*'
+          if grep -Eq \
+            -e 'GenerationTarget encountered exception accepting command|Error executing DDL|CommandAcceptanceException' \
+            -e "${jdbc_header}[[:digit:]]+,[[:space:]]*SQLState:[[:space:]]*(08|22|28|3D|42)[A-Z0-9]{3}([[:space:]]|$)" \
+            -e "${jdbc_header}1265,[[:space:]]*SQLState:[[:space:]]*01000([[:space:]]|$)" "$log"; then
+            echo '::error::Maven output contains a DDL, JDBC connection, SQL data, or SQL syntax/access error.'
+            exit 1
+          fi
+          exit "$status"
+
+      - name: Sanitize Surefire XML reports
+        id: sanitize_reports
+        if: ${{ !cancelled() && (steps.backend_tests.outcome == 'success' || steps.backend_tests.outcome == 'failure') }}
+        run: |
+          python3 - <<'PY'
+          import os
+          import re
+          import xml.etree.ElementTree as ET
+          from pathlib import Path
+
+          output = Path(os.environ["RUNNER_TEMP"]) / "bluemoon-surefire"
+          output.mkdir()
+          reports = sorted(Path("target/surefire-reports").glob("TEST-*.xml"))
+          if not reports:
+              print("No Surefire XML reports were produced.")
+          for index, report in enumerate(reports, start=1):
+              raw_suite = ET.parse(report).getroot()
+              suite_name = raw_suite.get("name", "")
+              if not re.fullmatch(r"com\.example\.demo(?:\.[A-Za-z_][A-Za-z0-9_$]*)+", suite_name):
+                  suite_name = f"suite-{index}"
+              suite = ET.Element("testsuite", name=suite_name)
+              for key in ("tests", "failures", "errors", "skipped", "time"):
+                  value = raw_suite.get(key, "")
+                  if re.fullmatch(r"[0-9]+(?:\.[0-9]+)?", value):
+                      suite.set(key, value)
+              # Keep outcomes without properties, test arguments or diagnostics.
+              for case_index, raw_case in enumerate(raw_suite.findall("testcase"), start=1):
+                  case = ET.SubElement(suite, "testcase", classname=suite_name, name=f"case-{case_index}")
+                  for outcome in ("failure", "error", "skipped"):
+                      if raw_case.find(outcome) is not None:
+                          ET.SubElement(case, outcome)
+              ET.ElementTree(suite).write(output / f"TEST-{index}.xml", encoding="utf-8")
+          PY
+
+      - name: Upload sanitized Surefire reports
+        if: ${{ !cancelled() && steps.sanitize_reports.outcome == 'success' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: backend-surefire
+          path: ${{ runner.temp }}/bluemoon-surefire/TEST-*.xml
+          if-no-files-found: ignore
+          retention-days: 7
+
+  frontend:
+    name: Frontend CI
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    defaults:
+      run:
+        shell: bash
+        working-directory: FrontEnd
+
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: FrontEnd/package-lock.json
+
+      - name: Set npm version
+        run: |
+          npm install --global npm@10.8.2 --no-audit --no-fund
+          node --version
+          test "$(npm --version)" = '10.8.2'
+
+      - name: Install dependencies
+        run: npm ci --legacy-peer-deps --no-audit --no-fund
+
+      - name: Run Frontend tests
+        run: CI=true npm test -- --watchAll=false --runInBand
+
+      - name: Build Frontend
+        run: CI=false npm run build
