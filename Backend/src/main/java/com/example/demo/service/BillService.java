@@ -55,6 +55,8 @@ public class BillService {
     private ApartmentFeeUnitService apartmentFeeUnitService;
     @Autowired(required = false)
     private BillTransactionLookup billTransactionLookup;
+    @Autowired(required = false)
+    private ApartmentService apartmentService;
 
     public List<Bill> getAllBills() {
         return billRepository.findAll();
@@ -210,6 +212,10 @@ public class BillService {
         return clock != null ? clock.withZone(DEFAULT_ZONE) : Clock.system(DEFAULT_ZONE);
     }
 
+    private Apartment lockApartmentIfConfigured(String apartmentNumber) {
+        return apartmentService != null ? apartmentService.lockApartmentByNumber(apartmentNumber) : null;
+    }
+
     private Optional<Apartment> resolveApartmentForBill(Bill bill) {
         if (bill.getIssueApartmentId() != null) {
             return apartmentRepository.findById(bill.getIssueApartmentId());
@@ -232,6 +238,7 @@ public class BillService {
 
     private boolean issueBill(BillDTO billDTO, boolean requireHouseholdSnapshot) {
         validateWholeVndAmount(billDTO.getAmount());
+        Apartment lockedApartment = lockApartmentIfConfigured(billDTO.getApartmentNumber());
         Bill bill = new Bill();
         bill.setApartmentNumber(billDTO.getApartmentNumber());
         bill.setAmount(billDTO.getAmount());
@@ -243,7 +250,7 @@ public class BillService {
         if (billDTO.getBillType() == BillType.FIXED_COST || billDTO.getBillType() == BillType.SERVICE_COST) {
             var period = billDTO.getBillingPeriod() == null ? YearMonth.now(effectiveClock()) : billDTO.getBillingPeriod();
             String code = billDTO.getBillType() == BillType.FIXED_COST ? "QL" : "DV";
-            if (!preparePeriodicBill(bill, period, code, requireHouseholdSnapshot)) return false;
+            if (!preparePeriodicBill(bill, period, code, requireHouseholdSnapshot, lockedApartment)) return false;
         } else if (billDTO.getBillType() == BillType.CONTRIBUTION) {
             if (!billDTO.isParticipationConfirmed() || billDTO.getHouseholdId() == null
                     || billDTO.getCampaignId() == null || !billDTO.getCampaignId().matches("[A-Za-z0-9_-]{1,64}")) {
@@ -275,16 +282,22 @@ public class BillService {
         
         sendBillNotification(bill);
         
-        resolveApartmentForBill(bill).ifPresent(apartment -> {
-            Set<Long> billIds = apartment.getBillIds();
-            if (billIds == null) {
-                billIds = new HashSet<>();
-            }
-            billIds.add(bill.getId());
-            apartment.setBillIds(billIds);
-            apartmentRepository.save(apartment);
-        });
+        if (lockedApartment != null) {
+            attachBillToApartment(lockedApartment, bill.getId());
+        } else {
+            resolveApartmentForBill(bill).ifPresent(apartment -> attachBillToApartment(apartment, bill.getId()));
+        }
         return true;
+    }
+
+    private void attachBillToApartment(Apartment apartment, Long billId) {
+        Set<Long> billIds = apartment.getBillIds();
+        if (billIds == null) {
+            billIds = new HashSet<>();
+        }
+        billIds.add(billId);
+        apartment.setBillIds(billIds);
+        apartmentRepository.save(apartment);
     }
 
     @PersistenceContext
@@ -293,15 +306,26 @@ public class BillService {
     @Autowired
     private ManagementFeePayer managementFeePayer;
 
-    private boolean preparePeriodicBill(Bill bill, YearMonth period, String feeCode, boolean requireHouseholdSnapshot) {
-        Apartment apartment = entityManager.createQuery(
-                        "select a from Apartment a where a.apartmentNumber = :number", Apartment.class)
-                .setParameter("number", bill.getApartmentNumber())
-                .setLockMode(LockModeType.PESSIMISTIC_WRITE)
-                .getResultList().stream().findFirst()
-                .orElseThrow(() -> new IllegalArgumentException("Không tìm thấy căn hộ"));
+    private boolean preparePeriodicBill(Bill bill, YearMonth period, String feeCode,
+                                        boolean requireHouseholdSnapshot, Apartment lockedApartment) {
+        Apartment apartment = lockedApartment != null
+                ? lockedApartment
+                : entityManager.createQuery(
+                                "select a from Apartment a where a.apartmentNumber = :number", Apartment.class)
+                        .setParameter("number", bill.getApartmentNumber())
+                        .setLockMode(LockModeType.PESSIMISTIC_WRITE)
+                        .getResultList().stream().findFirst()
+                        .orElseThrow(() -> new IllegalArgumentException("Không tìm thấy căn hộ"));
         if (billRepository.existsByIssueApartmentIdAndBillingPeriodAndFeeCode(
                 apartment.getId(), period.toString(), feeCode)) return false;
+
+        if (managementFeePayer == null) {
+            snapshotHouseholdRepresentative(bill);
+            bill.setIssueApartmentId(apartment.getId());
+            bill.setBillingPeriod(period.toString());
+            bill.setFeeCode(feeCode);
+            return true;
+        }
 
         bill.setIssueApartmentId(apartment.getId());
         bill.setBillingPeriod(period.toString());
@@ -391,6 +415,10 @@ public class BillService {
             item.setAmount((double) Math.round(apartment.getArea() * fee));
             issueBill(item, false);
             return;
+        }
+        Apartment locked = lockApartmentIfConfigured(number);
+        if (locked != null) {
+            apartment = locked;
         }
         Bill bill = new Bill();
 

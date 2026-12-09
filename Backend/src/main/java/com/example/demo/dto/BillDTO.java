@@ -41,4 +41,12 @@ public class BillDTO {
     @NotNull(message = "Hạn đóng không được để trống")
     @Future(message = "Ngày hạn đóng phải là ngày trong tương lai")
     private LocalDate dueDate;
+
+    public BillDTO(String apartmentNumber, BillType billType, String description, Double amount, LocalDate dueDate) {
+        this.apartmentNumber = apartmentNumber;
+        this.billType = billType;
+        this.description = description;
+        this.amount = amount;
+        this.dueDate = dueDate;
+    }
 }
