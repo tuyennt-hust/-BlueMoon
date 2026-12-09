@@ -5,6 +5,7 @@ import com.example.demo.entity.Bill;
 import com.example.demo.entity.PaymentTransaction;
 import com.example.demo.entity.User;
 import com.example.demo.enums.BillStatus;
+import com.example.demo.enums.PaymentMethod;
 import com.example.demo.enums.PaymentProvider;
 import com.example.demo.enums.PaymentTransactionStatus;
 import com.example.demo.repository.BillRepository;
@@ -23,17 +24,19 @@ import java.security.MessageDigest;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.OffsetDateTime;
+import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.util.*;
 
 @Service
 public class PaymentService {
+    private static final ZoneId VIETNAM_ZONE = ZoneId.of("Asia/Ho_Chi_Minh");
+    private static final DateTimeFormatter SEPAY_DATE_TIME = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
     private final PaymentTransactionRepository transactionRepository;
     private final BillRepository billRepository;
     private final BillService billService;
     private final UserRepository userRepository;
     private final UserService userService;
-    private final NotificationService notificationService;
     private final String webhookApiKey;
     private final String qrBaseUrl;
     private final String bankCode;
@@ -42,7 +45,6 @@ public class PaymentService {
 
     public PaymentService(PaymentTransactionRepository transactionRepository, BillRepository billRepository,
                           BillService billService, UserRepository userRepository, UserService userService,
-                          NotificationService notificationService,
                           @Value("${sepay.webhook-api-key:}") String webhookApiKey,
                           @Value("${sepay.qr-url:https://qr.sepay.vn/img}") String qrBaseUrl,
                           @Value("${sepay.bank-code:}") String bankCode,
@@ -53,7 +55,6 @@ public class PaymentService {
         this.billService = billService;
         this.userRepository = userRepository;
         this.userService = userService;
-        this.notificationService = notificationService;
         this.webhookApiKey = webhookApiKey;
         this.qrBaseUrl = qrBaseUrl;
         this.bankCode = bankCode;
@@ -65,6 +66,7 @@ public class PaymentService {
     public Map<String, Object> createCheckout(Long billId, String username) {
         Bill bill = findBillForUpdate(billId);
         requireCurrentResidentAccess(username, bill);
+        if (bill.getStatus() == BillStatus.CANCELLED) throw new IllegalStateException("Không thể thanh toán hóa đơn đã hủy");
         if (bill.getStatus() == BillStatus.PAID) throw new IllegalStateException("Hóa đơn đã thanh toán");
         if (bill.getPaymentReferenceCode() == null || bill.getPaymentReferenceCode().isBlank()) {
             throw new IllegalStateException("Hóa đơn chưa có mã tham chiếu thanh toán");
@@ -86,6 +88,8 @@ public class PaymentService {
                     pending.setCreatedAt(LocalDateTime.now());
                     return pending;
                 });
+        transaction.setAmount(Math.round(bill.getAmount()));
+        transaction.setReferenceCode(bill.getPaymentReferenceCode());
         transaction = transactionRepository.save(transaction);
 
         String qrUrl = UriComponentsBuilder.fromUriString(qrBaseUrl)
@@ -142,7 +146,8 @@ public class PaymentService {
         transaction.setTransactionTime(parseTransactionTime(request.getTransactionDate()));
         transaction.setCreatedAt(LocalDateTime.now());
 
-        if (bill.getStatus() == BillStatus.PAID || Math.round(bill.getAmount()) != request.getTransferAmount()) {
+        if (bill.getStatus() == BillStatus.PAID || bill.getStatus() == BillStatus.CANCELLED
+                || Math.round(bill.getAmount()) != request.getTransferAmount()) {
             transaction.setStatus(PaymentTransactionStatus.FAILED);
             transactionRepository.save(transaction);
             return "failed";
@@ -150,12 +155,7 @@ public class PaymentService {
 
         transaction.setStatus(PaymentTransactionStatus.SUCCESS);
         transactionRepository.save(transaction);
-        bill.setStatus(BillStatus.PAID);
-        bill.setTransactionId(providerTransactionId);
-        bill.setLastCheckTime(LocalDateTime.now());
-        bill.setPaymentError(null);
-        billService.save(bill);
-        notifyPaymentConfirmed(bill);
+        billService.settleBill(bill.getId(), PaymentMethod.SEPAY, providerTransactionId, "SEPAY_WEBHOOK");
         return "success";
     }
 
@@ -163,11 +163,8 @@ public class PaymentService {
     public PaymentTransaction confirmCashPayment(Long billId, String adminUsername) {
         Bill bill = findBillForUpdate(billId);
         if (bill.getStatus() == BillStatus.PAID) throw new IllegalStateException("Hóa đơn đã thanh toán");
+        if (bill.getStatus() == BillStatus.CANCELLED) throw new IllegalStateException("Không thể thanh toán hóa đơn đã hủy");
 
-        bill.setStatus(BillStatus.PAID);
-        bill.setPaymentError(null);
-        bill.setLastCheckTime(LocalDateTime.now());
-        billService.save(bill);
         PaymentTransaction transaction = new PaymentTransaction();
         transaction.setBill(bill);
         transaction.setProvider(PaymentProvider.CASH);
@@ -176,14 +173,21 @@ public class PaymentService {
         transaction.setReferenceCode(bill.getPaymentReferenceCode());
         transaction.setTransactionTime(LocalDateTime.now());
         transaction.setCreatedAt(LocalDateTime.now());
+        transaction.setRecordedBy(adminUsername);
         PaymentTransaction saved = transactionRepository.save(transaction);
-        notifyPaymentConfirmed(bill);
+        billService.settleBill(bill.getId(), PaymentMethod.CASH, null, adminUsername);
         return saved;
     }
 
     @Transactional(readOnly = true)
     public Page<PaymentTransaction> history(String username, boolean admin, Pageable pageable,
                                             LocalDateTime from, LocalDateTime to) {
+        if ((from == null) != (to == null)) {
+            throw new IllegalArgumentException("Cần cung cấp cả ngày bắt đầu và ngày kết thúc");
+        }
+        if (from != null && from.isAfter(to)) {
+            throw new IllegalArgumentException("Ngày bắt đầu phải trước hoặc bằng ngày kết thúc");
+        }
         if (admin) {
             if (from != null && to != null) {
                 return transactionRepository.findByTransactionTimeBetween(from, to, pageable);
@@ -216,10 +220,13 @@ public class PaymentService {
         }
         LocalDateTime fromTime = from == null ? null : from.atStartOfDay();
         LocalDateTime toTime = to == null ? null : to.plusDays(1).atStartOfDay().minusNanos(1);
-        List<Bill> billsInPeriod = billService.getAllBills().stream()
-                .filter(b -> b.getDueDate() != null)
-                .filter(b -> from == null || !b.getDueDate().isBefore(from))
-                .filter(b -> to == null || !b.getDueDate().isAfter(to))
+        List<Bill> eligibleBills = billService.getAllBills().stream()
+                .filter(b -> b.getStatus() != BillStatus.CANCELLED).toList();
+        List<Bill> undatedBills = eligibleBills.stream().filter(b -> b.getDueDate() == null).toList();
+        List<Bill> billsInPeriod = eligibleBills.stream()
+                .filter(b -> allTime || b.getDueDate() != null)
+                .filter(b -> from == null || b.getDueDate() == null || !b.getDueDate().isBefore(from))
+                .filter(b -> to == null || b.getDueDate() == null || !b.getDueDate().isAfter(to))
                 .toList();
         long receivable = billsInPeriod.stream().mapToLong(b -> Math.round(b.getAmount())).sum();
         long invoiceOutstanding = billsInPeriod.stream()
@@ -243,6 +250,13 @@ public class PaymentService {
                 "receivable", receivable,
                 "collected", invoiceCollected,
                 "outstanding", invoiceOutstanding));
+        result.put("undatedBills", Map.of(
+                "count", undatedBills.size(),
+                "receivable", undatedBills.stream().mapToLong(b -> Math.round(b.getAmount())).sum(),
+                "outstanding", undatedBills.stream().filter(b -> b.getStatus() == BillStatus.UNPAID)
+                        .mapToLong(b -> Math.round(b.getAmount())).sum(),
+                "collected", undatedBills.stream().filter(b -> b.getStatus() == BillStatus.PAID)
+                        .mapToLong(b -> Math.round(b.getAmount())).sum()));
         result.put("cashFlowTransactionPeriod", Map.of("collected", collected));
         result.put("outstanding", invoiceOutstanding);
         result.put("collectionRate", receivable == 0 ? 0.0 : invoiceCollected * 100.0 / receivable);
@@ -264,8 +278,14 @@ public class PaymentService {
 
     private LocalDateTime parseTransactionTime(String value) {
         if (value == null || value.isBlank()) return LocalDateTime.now();
-        try { return OffsetDateTime.parse(value).toLocalDateTime(); }
-        catch (Exception ignored) { return LocalDateTime.parse(value, DateTimeFormatter.ISO_LOCAL_DATE_TIME); }
+        try { return OffsetDateTime.parse(value).atZoneSameInstant(VIETNAM_ZONE).toLocalDateTime(); }
+        catch (Exception ignored) {
+            try { return LocalDateTime.parse(value, SEPAY_DATE_TIME); }
+            catch (Exception invalid) {
+                try { return LocalDateTime.parse(value, DateTimeFormatter.ISO_LOCAL_DATE_TIME); }
+                catch (Exception alsoInvalid) { throw new IllegalArgumentException("transactionDate không đúng định dạng SePay"); }
+            }
+        }
     }
 
     private void requireCurrentResidentAccess(String username, Bill bill) {
@@ -282,14 +302,6 @@ public class PaymentService {
                 ? userService.canRestrictedUserAccessBill(username, bill.getId())
                 : representativeId.equals(user.getResidentId());
         if (!allowed) throw new AccessDeniedException("Chỉ đại diện được ghi trên hóa đơn mới được thanh toán hóa đơn này");
-    }
-
-    private void notifyPaymentConfirmed(Bill bill) {
-        Long representativeId = bill.getRepresentativeResidentIdAtIssue();
-        if (representativeId == null) return;
-        notificationService.createNotification(representativeId,
-                "Đã ghi nhận thanh toán hóa đơn " + bill.getId(),
-                "Xác nhận thanh toán", "/user/payment");
     }
 
     private Long currentResidentId(String username) {

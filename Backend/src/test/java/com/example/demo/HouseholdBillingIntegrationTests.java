@@ -1,11 +1,27 @@
 package com.example.demo;
 
+import com.example.demo.controller.AdminBillController;
+import com.example.demo.dto.InitialFeeResult;
+import com.example.demo.enums.PendingInitialFeeStatus;
+import com.example.demo.repository.PendingInitialFeeRequestRepository;
+import com.example.demo.service.BillService;
+import com.example.demo.service.DefaultInitialFeeService;
+import com.example.demo.service.FeeCampaignService;
+import com.example.demo.service.FeeTypeService;
+import com.example.demo.service.HouseholdOccupancyLookup;
+import com.example.demo.dto.BillDTO;
+import java.time.YearMonth;
+import java.util.ArrayList;
+import java.util.concurrent.CyclicBarrier;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 import com.example.demo.entity.Apartment;
 import com.example.demo.entity.Bill;
 import com.example.demo.entity.Resident;
 import com.example.demo.entity.User;
 import com.example.demo.enums.BillStatus;
 import com.example.demo.enums.BillType;
+import com.example.demo.enums.PaymentMethod;
 import com.example.demo.enums.HeadChangeRequestStatus;
 import com.example.demo.enums.ResidenceType;
 import com.example.demo.repository.ApartmentRepository;
@@ -14,6 +30,7 @@ import com.example.demo.repository.HouseholdHeadChangeRequestRepository;
 import com.example.demo.repository.HouseholdMemberRepository;
 import com.example.demo.repository.HouseholdRepository;
 import com.example.demo.repository.HouseholdRepresentativeHistoryRepository;
+import com.example.demo.repository.NotificationRepository;
 import com.example.demo.repository.ResidentRepository;
 import com.example.demo.repository.UserRepository;
 import com.example.demo.service.HouseholdHeadChangeRequestService;
@@ -26,15 +43,25 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 
+import java.time.Clock;
+import java.time.Instant;
 import java.time.LocalDate;
+import java.time.ZoneId;
+import java.time.ZoneOffset;
+import java.util.List;
+import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -45,7 +72,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @Import(TestDataSourceConfiguration.class)
 @AutoConfigureMockMvc
 class HouseholdBillingIntegrationTests {
-    private static final LocalDate TODAY = LocalDate.now();
+    private static final ZoneId VN_ZONE = ZoneId.of("Asia/Ho_Chi_Minh");
+    private static final LocalDate TODAY = LocalDate.now(VN_ZONE);
     private static final LocalDate START = TODAY.minusDays(12);
     private static final LocalDate EXIT = TODAY.plusDays(4);
     private static final ResidenceType PERMANENT = ResidenceType.THUONGTRU;
@@ -60,6 +88,7 @@ class HouseholdBillingIntegrationTests {
     @Autowired ResidentRepository residents;
     @Autowired UserRepository users;
     @Autowired BillRepository bills;
+    @Autowired NotificationRepository notifications;
     @Autowired JwtService jwt;
     @Autowired MockMvc mvc;
     @Autowired JdbcTemplate sql;
@@ -242,6 +271,49 @@ class HouseholdBillingIntegrationTests {
         assertThat(history.findByHouseholdIdOrderByEffectiveFromAsc(household)).isEmpty();
     }
 
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings = {"/api/bills/", "/api/admin/bills/"})
+    void billCrudPreservesIssueSnapshotAndCleansApartmentLink(String deleteRoute) throws Exception {
+        String admin = token(account(resident(), "ADMIN"));
+        Apartment source = apartment();
+        Resident head = resident();
+        long household = create(source, head, START, null);
+        String number = source.getApartmentNumber();
+        String payload = """
+                {"apartmentNumber":"%s","billType":"FIXED_COST","description":"T05",
+                 "amount":%d,"dueDate":"%s"}
+                """;
+        String billsPath = "/api/admin/bills";
+        LocalDate due = TODAY.plusDays(10);
+        mvc.perform(post(billsPath).servletPath(billsPath).header("Authorization", admin)
+                .contentType("application/json").content(payload.formatted(number, 25000, due)))
+                .andExpect(status().isOk());
+        Bill issued = bills.findByApartmentNumberAndStatus(number, BillStatus.UNPAID).get(0);
+        long id = issued.getId();
+        assertThat(apartments.findById(source.getId()).orElseThrow().getBillIds()).contains(id);
+        String filter = "/api/bills/filter";
+        mvc.perform(get(filter).servletPath(filter).header("Authorization", admin)
+                .param("apartmentNumber", number).param("status", "UNPAID").param("toDueDate", due.toString()))
+                .andExpect(status().isOk()).andExpect(jsonPath("$[0].id").value(id));
+        String edit = billsPath + "/edit/" + id;
+        mvc.perform(put(edit).servletPath(edit).header("Authorization", admin).contentType("application/json")
+                .content(payload.formatted(apartment().getApartmentNumber(), 26000, due)))
+                .andExpect(status().isBadRequest());
+        mvc.perform(put(edit).servletPath(edit).header("Authorization", admin).contentType("application/json")
+                .content(payload.formatted(number, 26000, due.plusDays(1)))).andExpect(status().isOk());
+        Bill updated = bills.findById(id).orElseThrow();
+        assertThat(updated.getAmount()).isEqualTo(26000d);
+        assertThat(updated.getDueDate()).isEqualTo(due.plusDays(1));
+        assertThat(updated.getHouseholdId()).isEqualTo(household);
+        assertThat(updated.getRepresentativeResidentIdAtIssue()).isEqualTo(head.getId());
+        assertThat(updated.getStatus()).isEqualTo(BillStatus.UNPAID);
+        String remove = deleteRoute + id;
+        mvc.perform(delete(remove).servletPath(remove).header("Authorization", admin))
+                .andExpect(status().is2xxSuccessful());
+        assertThat(bills.existsById(id)).isFalse();
+        assertThat(apartments.findById(source.getId()).orElseThrow().getBillIds()).doesNotContain(id);
+    }
+
     private void assertCancellationLeftSourceAndScheduleIntact(long source, long previous, long scheduled) {
         assertThat(householdRows.findById(source).orElseThrow().getEndDate()).isEqualTo(EXIT);
         assertThat(memberships.findById(previous).orElseThrow().getEndDate()).isEqualTo(EXIT);
@@ -266,6 +338,558 @@ class HouseholdBillingIntegrationTests {
         return "Bearer " + jwt.generateToken(account.getName(), "ROLE_" + account.getRole());
     }
 
+    @Autowired AdminBillController adminBills;
+    @Autowired BillService billing;
+    @Autowired FeeTypeService feeTypes;
+    @Autowired FeeCampaignService feeCampaigns;
+    @Autowired DefaultInitialFeeService initialFeeService;
+    @Autowired PendingInitialFeeRequestRepository pendingInitialFees;
+
+    private AdminBillController.PeriodBatch batch(List<String> numbers, long amount) {
+        return new AdminBillController.PeriodBatch(numbers,
+                YearMonth.from(TODAY), BillType.FIXED_COST, "T06 QL", amount, TODAY.plusDays(12));
+    }
+
+    @Test
+    void testSchemaEnforcesBothUniqueIssuanceKeys() {
+        String query = """
+                SELECT GROUP_CONCAT(column_name ORDER BY seq_in_index)
+                FROM information_schema.statistics
+                WHERE table_schema = DATABASE() AND table_name = 'bills' AND non_unique = 0
+                GROUP BY index_name
+                """;
+        assertThat(sql.queryForList(query, String.class))
+                .contains("issue_apartment_id,billing_period,fee_code", "household_id,campaign_id");
+    }
+    @Test
+    void retryAfterEightyCommittedBillsOnlyCreatesMissingTwenty() {
+        List<String> numbers = new ArrayList<>();
+        for (int i = 0; i < 100; i++) {
+            Apartment unit = apartment();
+            create(unit, resident(), TODAY.withDayOfMonth(1), null);
+            numbers.add(unit.getApartmentNumber());
+        }
+        assertThat(adminBills.issueBatch(batch(numbers.subList(0, 80), 70000)).created()).isEqualTo(80);
+        var before = bills.findByApartmentNumberAndStatus(numbers.get(0), BillStatus.UNPAID).get(0);
+        var retry = adminBills.issueBatch(batch(numbers, 90000));
+        assertThat(retry.created()).isEqualTo(20);
+        assertThat(retry.alreadyExists()).isEqualTo(80);
+        assertThat(retry.failed()).isZero();
+        var unchanged = bills.findById(before.getId()).orElseThrow();
+        assertThat(unchanged.getAmount()).isEqualTo(before.getAmount());
+        assertThat(unchanged.getDueDate()).isEqualTo(before.getDueDate());
+        assertThat(unchanged.getStatus()).isEqualTo(before.getStatus());
+    }
+
+    @Test
+    void concurrentRequestsShareOneInvoiceAndReportInvalidItemSeparately() throws Exception {
+        Apartment unit = apartment();
+        create(unit, resident(), TODAY.withDayOfMonth(1), null);
+        String firstAdmin = token(account(resident(), "ADMIN"));
+        String secondAdmin = token(account(resident(), "ADMIN"));
+        var request = batch(List.of(unit.getApartmentNumber(), "T06-missing"), 70000);
+        var start = new CyclicBarrier(2);
+        var pool = Executors.newFixedThreadPool(2);
+        try {
+            var first = pool.submit(() -> submitConcurrentBatch(firstAdmin, request, start));
+            var second = pool.submit(() -> submitConcurrentBatch(secondAdmin, request, start));
+            var a = first.get(60, TimeUnit.SECONDS);
+            var b = second.get(60, TimeUnit.SECONDS);
+            assertThat(a.created() + b.created()).isOne();
+            assertThat(a.alreadyExists() + b.alreadyExists()).isOne();
+            assertThat(a.failed()).isOne();
+            assertThat(b.failed()).isOne();
+            assertThat(bills.findByApartmentNumberAndStatus(unit.getApartmentNumber(), BillStatus.UNPAID)).hasSize(1);
+        } finally {
+            pool.shutdownNow();
+        }
+    }
+
+    @Autowired com.fasterxml.jackson.databind.ObjectMapper mapper;
+
+    private AdminBillController.BatchResult submitConcurrentBatch(String admin, AdminBillController.PeriodBatch request,
+                                                                  CyclicBarrier start) throws Exception {
+        start.await(10, TimeUnit.SECONDS);
+        String path = "/api/admin/bills/batch";
+        var response = mvc.perform(post(path).servletPath(path).header("Authorization", admin)
+                .contentType("application/json").content(mapper.writeValueAsBytes(request)))
+                .andExpect(status().isOk()).andReturn().getResponse();
+        return mapper.readValue(response.getContentAsByteArray(), AdminBillController.BatchResult.class);
+    }
+    @Test
+    void sameApartmentDoesNotBillTheReplacementHouseholdInTheSamePeriod() {
+        var june = YearMonth.of(2026, 6);
+        Apartment unit = apartment();
+        Resident originalHead = resident();
+        long original = create(unit, originalHead, june.atDay(1), null);
+        households.endMembership(membership(original, originalHead, june.atDay(1)), june.atDay(12));
+        long replacement = create(unit, resident(), june.atDay(13), null);
+
+        var fixedRequest = new AdminBillController.PeriodBatch(List.of(unit.getApartmentNumber()), june,
+                BillType.FIXED_COST, "QL tháng 6", 70000L, TODAY.plusDays(12));
+        assertThat(adminBills.issueBatch(fixedRequest).created()).isOne();
+        var fixedRetry = adminBills.issueBatch(fixedRequest);
+        assertThat(fixedRetry.created()).isZero();
+        assertThat(fixedRetry.alreadyExists()).isOne();
+        assertThat(fixedRetry.failed()).isZero();
+
+        var serviceRequest = new AdminBillController.PeriodBatch(List.of(unit.getApartmentNumber()), june,
+                BillType.SERVICE_COST, "DV tháng 6", 85000L, TODAY.plusDays(12));
+        assertThat(adminBills.issueBatch(serviceRequest).created()).isOne();
+        var serviceRetry = adminBills.issueBatch(serviceRequest);
+        assertThat(serviceRetry.created()).isZero();
+        assertThat(serviceRetry.alreadyExists()).isOne();
+        assertThat(serviceRetry.failed()).isZero();
+
+        var issued = bills.findByApartmentNumber(unit.getApartmentNumber());
+        assertThat(issued).hasSize(2);
+        assertThat(issued).extracting(Bill::getFeeCode).containsExactlyInAnyOrder("QL", "DV");
+        assertThat(issued).allSatisfy(b -> {
+            assertThat(b.getHouseholdId()).isEqualTo(original);
+            assertThat(b.getRepresentativeResidentIdAtIssue()).isEqualTo(originalHead.getId());
+        });
+
+        // Replacement RENTAL household moving in June 13 still gets THUE / NEEDS_REVIEW without creating extra QL/DV bills
+        Object previousLookup = ReflectionTestUtils.getField(initialFeeService, "householdOccupancyLookup");
+        HouseholdOccupancyLookup rentalAdapter = hId -> hId.equals(replacement) ? Optional.of("RENTAL") : Optional.empty();
+        ReflectionTestUtils.setField(initialFeeService, "householdOccupancyLookup", rentalAdapter);
+        try {
+            InitialFeeResult replacementFees = initialFeeService.ensureInitialFees(replacement, june.atDay(13));
+            assertThat(replacementFees.items()).hasSize(3);
+            assertThat(replacementFees.items())
+                    .filteredOn(i -> i.feeCode().equals("QL") || i.feeCode().equals("DV"))
+                    .allSatisfy(i -> {
+                        assertThat(i.status()).isEqualTo(InitialFeeResult.Status.ALREADY_EXISTS);
+                        assertThat(i.billId()).isNotNull();
+                    });
+            assertThat(replacementFees.items())
+                    .filteredOn(i -> i.feeCode().equals("THUE"))
+                    .singleElement()
+                    .satisfies(i -> {
+                        assertThat(i.status()).isEqualTo(InitialFeeResult.Status.NEEDS_REVIEW);
+                        assertThat(i.billId()).isNull();
+                    });
+            assertThat(bills.findByApartmentNumber(unit.getApartmentNumber())).hasSize(2);
+        } finally {
+            ReflectionTestUtils.setField(initialFeeService, "householdOccupancyLookup", previousLookup);
+        }
+    }
+    @Test
+    void contributionRequiresParticipationAndDistinguishesCampaigns() {
+        Apartment unit = apartment();
+        long household = create(unit, resident(), START, null);
+        var item = new BillDTO();
+        item.setApartmentNumber(unit.getApartmentNumber());
+        item.setHouseholdId(household);
+        item.setBillType(BillType.CONTRIBUTION);
+        item.setDescription("Đóng góp thử");
+        item.setAmount(25000d);
+        item.setDueDate(TODAY.plusDays(10));
+        item.setCampaignId("T06-A");
+        assertThatThrownBy(() -> billing.saveBill(item)).isInstanceOf(IllegalArgumentException.class);
+        item.setParticipationConfirmed(true);
+        assertThat(billing.saveBill(item)).isTrue();
+        assertThat(billing.saveBill(item)).isFalse();
+        item.setCampaignId("T06-B");
+        assertThat(billing.saveBill(item)).isTrue();
+        assertThat(bills.findByApartmentNumberAndStatus(unit.getApartmentNumber(), BillStatus.UNPAID)).hasSize(2);
+    }
+
+    @Test
+    void adminBillsQueryFiltersByHouseholdAndApartmentAndReturns409OnDuplicate() throws Exception {
+        String admin = token(account(resident(), "ADMIN"));
+        Apartment unit = apartment();
+        Resident firstHead = resident();
+        long firstHousehold = create(unit, firstHead, TODAY.withDayOfMonth(1), null);
+        String number = unit.getApartmentNumber();
+        YearMonth period = YearMonth.from(TODAY);
+        String payload = """
+                {"apartmentNumber":"%s","billType":"FIXED_COST","billingPeriod":"%s",
+                 "description":"INT06 QL","amount":%d,"dueDate":"%s"}
+                """;
+        String billsPath = "/api/admin/bills";
+
+        mvc.perform(post(billsPath).servletPath(billsPath).header("Authorization", admin)
+                .contentType("application/json").content(payload.formatted(number, period, 70000, TODAY.plusDays(10))))
+                .andExpect(status().isOk());
+        mvc.perform(post(billsPath).servletPath(billsPath).header("Authorization", admin)
+                .contentType("application/json").content(payload.formatted(number, period, 95000, TODAY.plusDays(15))))
+                .andExpect(status().isConflict())
+                .andExpect(content().string("ALREADY_EXISTS"));
+
+        List<Bill> persisted = bills.findByApartmentNumber(number);
+        assertThat(persisted).hasSize(1);
+        assertThat(persisted.get(0).getAmount()).isEqualTo(70000d);
+
+        mvc.perform(get(billsPath).servletPath(billsPath).header("Authorization", admin)
+                .param("householdId", String.valueOf(firstHousehold))
+                .param("apartmentNumber", number))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(1))
+                .andExpect(jsonPath("$[0].id").value(persisted.get(0).getId()));
+    }
+
+    @Test
+    void paymentRemindersNotifyOnlyOriginalHouseholdRepresentativeAfterReplacement() {
+        Apartment unit = apartment();
+        Resident originalHead = resident();
+        Resident newHead = resident();
+        long originalHousehold = create(unit, originalHead, TODAY.minusDays(20), null);
+        households.endMembership(membership(originalHousehold, originalHead, TODAY.minusDays(20)), TODAY.minusDays(2));
+        create(unit, newHead, TODAY.minusDays(1), null);
+
+        Bill snapshotBill = bill(unit, originalHousehold, originalHead.getId());
+        snapshotBill.setDueDate(TODAY.plusDays(5));
+        bills.saveAndFlush(snapshotBill);
+
+        Bill legacyWithoutSnapshot = bill(unit, null, null);
+        legacyWithoutSnapshot.setDueDate(TODAY.plusDays(5));
+        bills.saveAndFlush(legacyWithoutSnapshot);
+
+        billing.sendPaymentReminders();
+
+        assertThat(notifications.findByResident_IdOrderByCreatedAtDescIdDesc(originalHead.getId()))
+                .anyMatch(n -> ("/bills/" + snapshotBill.getId() + "/payment").equals(n.getLinkAPI()));
+        assertThat(notifications.findByResident_IdOrderByCreatedAtDescIdDesc(newHead.getId())).isEmpty();
+    }
+
+    @Test
+    void paidBillCannotBeEditedDeletedOrSettledTwice() throws Exception {
+        String admin = token(account(resident(), "ADMIN"));
+        Apartment unit = apartment();
+        Resident head = resident();
+        long household = create(unit, head, START, null);
+        Bill paid = bill(unit, household, head.getId());
+        long id = paid.getId();
+
+        authorizedPost("/api/admin/bills/" + id + "/confirm-payment", admin).andExpect(status().isOk());
+        authorizedPost("/api/admin/bills/" + id + "/confirm-payment", admin).andExpect(status().isConflict());
+        authorizedPost("/api/bills/" + id + "/mark-paid", admin).andExpect(status().isConflict());
+
+        String editPath = "/api/admin/bills/edit/" + id;
+        String payload = """
+                {"apartmentNumber":"%s","billType":"FIXED_COST","description":"Attempt edit paid",
+                 "amount":99999,"dueDate":"%s"}
+                """.formatted(unit.getApartmentNumber(), TODAY.plusDays(15));
+        mvc.perform(put(editPath).servletPath(editPath).header("Authorization", admin)
+                .contentType("application/json").content(payload))
+                .andExpect(status().isConflict());
+
+        String adminDelete = "/api/admin/bills/" + id;
+        mvc.perform(delete(adminDelete).servletPath(adminDelete).header("Authorization", admin))
+                .andExpect(status().isConflict());
+
+        String apiDelete = "/api/bills/" + id;
+        mvc.perform(delete(apiDelete).servletPath(apiDelete).header("Authorization", admin))
+                .andExpect(status().isConflict());
+        authorizedPost("/api/admin/bills/" + id + "/cancel", admin).andExpect(status().isConflict());
+
+        Bill persisted = bills.findById(id).orElseThrow();
+        assertThat(persisted.getStatus()).isEqualTo(BillStatus.PAID);
+        assertThat(persisted.getPaymentMethod()).isEqualTo(PaymentMethod.CASH);
+        assertThat(persisted.getAmount()).isEqualTo(10000d);
+    }
+
+    @Test
+    void cancelBillMarksCancelledAndBlocksEditDeleteOrSettlement() throws Exception {
+        String admin = token(account(resident(), "ADMIN"));
+        Apartment unit = apartment();
+        Resident head = resident();
+        long household = create(unit, head, START, null);
+        Bill target = bill(unit, household, head.getId());
+        long id = target.getId();
+
+        authorizedPost("/api/admin/bills/" + id + "/cancel", admin).andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("CANCELLED"));
+        authorizedPost("/api/admin/bills/" + id + "/cancel", admin).andExpect(status().isConflict());
+        authorizedPost("/api/admin/bills/" + id + "/confirm-payment", admin).andExpect(status().isConflict());
+
+        String editPath = "/api/admin/bills/edit/" + id;
+        String payload = """
+                {"apartmentNumber":"%s","billType":"FIXED_COST","description":"Attempt edit cancelled",
+                 "amount":20000,"dueDate":"%s"}
+                """.formatted(unit.getApartmentNumber(), TODAY.plusDays(15));
+        mvc.perform(put(editPath).servletPath(editPath).header("Authorization", admin)
+                .contentType("application/json").content(payload))
+                .andExpect(status().isConflict());
+
+        String adminDelete = "/api/admin/bills/" + id;
+        mvc.perform(delete(adminDelete).servletPath(adminDelete).header("Authorization", admin))
+                .andExpect(status().isConflict());
+        assertThat(bills.findById(id).orElseThrow().getStatus()).isEqualTo(BillStatus.CANCELLED);
+    }
+
+    @Test
+    void deletingBillAfterApartmentRenameCleansStableApartmentLink() throws Exception {
+        String admin = token(account(resident(), "ADMIN"));
+        Apartment unit = apartment();
+        Resident head = resident();
+        create(unit, head, START, null);
+        String originalNumber = unit.getApartmentNumber();
+        String billsPath = "/api/admin/bills";
+        String payload = """
+                {"apartmentNumber":"%s","billType":"FIXED_COST","description":"Rename test",
+                 "amount":70000,"dueDate":"%s"}
+                """.formatted(originalNumber, TODAY.plusDays(10));
+        mvc.perform(post(billsPath).servletPath(billsPath).header("Authorization", admin)
+                .contentType("application/json").content(payload))
+                .andExpect(status().isOk());
+
+        Bill issued = bills.findByApartmentNumberAndStatus(originalNumber, BillStatus.UNPAID).get(0);
+        long id = issued.getId();
+        Apartment savedUnit = apartments.findById(unit.getId()).orElseThrow();
+        savedUnit.setApartmentNumber(originalNumber + "-RENAMED");
+        apartments.saveAndFlush(savedUnit);
+
+        String remove = "/api/admin/bills/" + id;
+        mvc.perform(delete(remove).servletPath(remove).header("Authorization", admin))
+                .andExpect(status().isNoContent());
+
+        assertThat(bills.existsById(id)).isFalse();
+        assertThat(apartments.findById(unit.getId()).orElseThrow().getBillIds()).doesNotContain(id);
+    }
+
+    @Test
+    void legacyBillCannotBeEditedToContributionWithoutCampaign() throws Exception {
+        String admin = token(account(resident(), "ADMIN"));
+        Apartment unit = apartment();
+        Resident head = resident();
+        long household = create(unit, head, START, null);
+        Bill legacy = bill(unit, household, head.getId());
+        long id = legacy.getId();
+
+        BillDTO toContribution = new BillDTO();
+        toContribution.setApartmentNumber(unit.getApartmentNumber());
+        toContribution.setBillType(BillType.CONTRIBUTION);
+        toContribution.setAmount(50_000d);
+        toContribution.setDueDate(TODAY.plusDays(10));
+        toContribution.setDescription("Đổi bill legacy sang đóng góp");
+        assertThatThrownBy(() -> billing.updateBill(id, toContribution))
+                .isInstanceOf(IllegalArgumentException.class);
+
+        String editPath = "/api/admin/bills/edit/" + id;
+        String payload = """
+                {"apartmentNumber":"%s","billType":"CONTRIBUTION","description":"Đổi bill legacy sang đóng góp",
+                 "amount":50000,"dueDate":"%s"}
+                """.formatted(unit.getApartmentNumber(), TODAY.plusDays(10));
+        mvc.perform(put(editPath).servletPath(editPath).header("Authorization", admin)
+                .contentType("application/json").content(payload))
+                .andExpect(status().isBadRequest());
+        assertThat(bills.findById(id).orElseThrow().getBillType()).isEqualTo(BillType.FIXED_COST);
+    }
+
+    @Test
+    void paymentRemindersRespectInclusiveFiveDayWindowAndSkipInvalidStates() {
+        LocalDate reminderToday = LocalDate.now(VN_ZONE);
+        // 01:00 Asia/Ho_Chi_Minh = 18:00Z on the previous UTC calendar day; shared UTC Clock must still resolve reminderToday.
+        Instant pinnedInstant = reminderToday.atTime(1, 0).atZone(VN_ZONE).toInstant();
+        Clock utcBoundaryClock = Clock.fixed(pinnedInstant, ZoneOffset.UTC);
+
+        Apartment unit = apartment();
+        Resident originalHead = resident();
+        Resident replacementHead = resident();
+        long originalHousehold = create(unit, originalHead, reminderToday.minusDays(20), null);
+        households.endMembership(membership(originalHousehold, originalHead, reminderToday.minusDays(20)), reminderToday.minusDays(2));
+        create(unit, replacementHead, reminderToday.minusDays(1), null);
+
+        Bill dueToday = bill(unit, originalHousehold, originalHead.getId());
+        dueToday.setDueDate(reminderToday);
+        bills.saveAndFlush(dueToday);
+
+        Bill dueDayFive = bill(unit, originalHousehold, originalHead.getId());
+        dueDayFive.setDueDate(reminderToday.plusDays(5));
+        bills.saveAndFlush(dueDayFive);
+
+        Bill overdue = bill(unit, originalHousehold, originalHead.getId());
+        overdue.setDueDate(reminderToday.minusDays(1));
+        bills.saveAndFlush(overdue);
+
+        Bill dueDaySix = bill(unit, originalHousehold, originalHead.getId());
+        dueDaySix.setDueDate(reminderToday.plusDays(6));
+        bills.saveAndFlush(dueDaySix);
+
+        Bill paidInWindow = bill(unit, originalHousehold, originalHead.getId());
+        paidInWindow.setDueDate(reminderToday.plusDays(2));
+        paidInWindow.setStatus(BillStatus.PAID);
+        bills.saveAndFlush(paidInWindow);
+
+        Bill cancelledInWindow = bill(unit, originalHousehold, originalHead.getId());
+        cancelledInWindow.setDueDate(reminderToday.plusDays(1));
+        cancelledInWindow.setStatus(BillStatus.CANCELLED);
+        bills.saveAndFlush(cancelledInWindow);
+
+        Bill missingSnapshotInWindow = bill(unit, null, null);
+        missingSnapshotInWindow.setDueDate(reminderToday.plusDays(3));
+        bills.saveAndFlush(missingSnapshotInWindow);
+
+        Object previousClock = ReflectionTestUtils.getField(billing, "clock");
+        ReflectionTestUtils.setField(billing, "clock", utcBoundaryClock);
+        try {
+            billing.sendPaymentReminders();
+        } finally {
+            ReflectionTestUtils.setField(billing, "clock", previousClock);
+        }
+
+        List<String> sentLinks = notifications.findByResident_IdOrderByCreatedAtDescIdDesc(originalHead.getId()).stream()
+                .map(n -> n.getLinkAPI())
+                .toList();
+        assertThat(sentLinks).contains(
+                "/bills/" + dueToday.getId() + "/payment",
+                "/bills/" + dueDayFive.getId() + "/payment");
+        assertThat(sentLinks).doesNotContain(
+                "/bills/" + overdue.getId() + "/payment",
+                "/bills/" + dueDaySix.getId() + "/payment",
+                "/bills/" + paidInWindow.getId() + "/payment",
+                "/bills/" + cancelledInWindow.getId() + "/payment",
+                "/bills/" + missingSnapshotInWindow.getId() + "/payment");
+        assertThat(notifications.findByResident_IdOrderByCreatedAtDescIdDesc(replacementHead.getId())).isEmpty();
+    }
+
+    @Test
+    void pendingInitialFeeRetryOnMysqlCreatesBillWhenCampaignOpensAndSkipsCancelledOrRescheduledHousehold() {
+        int uniqueYear = 2100 + Math.floorMod(UUID.randomUUID().hashCode(), 700);
+        YearMonth futurePeriod = YearMonth.of(uniqueYear, 8);
+        String periodText = futurePeriod.toString();
+
+        Apartment aptValid = apartment();
+        aptValid.setArea(60.0);
+        apartments.saveAndFlush(aptValid);
+        Resident headValid = resident();
+        long hhValid = create(aptValid, headValid, futurePeriod.atDay(1), null);
+
+        Apartment aptMoved = apartment();
+        aptMoved.setArea(50.0);
+        apartments.saveAndFlush(aptMoved);
+        long hhMoved = create(aptMoved, resident(), futurePeriod.atDay(5), null);
+
+        Apartment aptCancelled = apartment();
+        aptCancelled.setArea(55.0);
+        apartments.saveAndFlush(aptCancelled);
+        Resident headCancelled = resident();
+        long hhCancelled = create(aptCancelled, headCancelled, futurePeriod.atDay(10), null);
+        long scheduledCancelledMember = membership(hhCancelled, headCancelled, futurePeriod.atDay(10));
+
+        InitialFeeResult beforeOpen = initialFeeService.ensureInitialFees(hhValid, futurePeriod.atDay(1));
+        assertThat(beforeOpen.items()).allMatch(i -> i.status() == InitialFeeResult.Status.WAITING_FOR_PERIOD);
+        initialFeeService.ensureInitialFees(hhMoved, futurePeriod.atDay(5));
+        InitialFeeResult cancelledWaiting = initialFeeService.ensureInitialFees(hhCancelled, futurePeriod.atDay(10));
+        assertThat(cancelledWaiting.items()).allMatch(i -> i.status() == InitialFeeResult.Status.WAITING_FOR_PERIOD);
+
+        // 1) Real cancellation flow deletes the future household row via HouseholdService.cancelFutureMembership
+        households.cancelFutureMembership(scheduledCancelledMember);
+        assertThat(householdRows.existsById(hhCancelled)).isFalse();
+
+        // 2) Rescheduled household moves out of August into September before period opens
+        var movedRow = householdRows.findById(hhMoved).orElseThrow();
+        movedRow.setStartDate(futurePeriod.plusMonths(1).atDay(1));
+        householdRows.saveAndFlush(movedRow);
+
+        try {
+            feeTypes.createFeeType("QL", "Phí quản lý", "m2/tháng", 7_000L, true, "Test QL");
+        } catch (IllegalStateException ignored) {
+            // Ensure existing QL row in bluemoon_test is active & mandatory before opening mandatory campaign
+            feeTypes.listFeeTypes(null, false).stream()
+                    .filter(t -> "QL".equalsIgnoreCase(t.getFeeCode()) && (!t.isActive() || !t.isMandatory()))
+                    .findFirst()
+                    .ifPresent(t -> feeTypes.updateFeeType(
+                            t.getId(), t.getName(), t.getUnit(), t.getDefaultAmount(), true, true, t.getDescription()));
+        }
+        // Pin an explicit campaign defaultAmount (420_000L) so the test measures retry behavior reproducibly
+        // regardless of any pre-existing FeeType.defaultAmount in bluemoon_test (rate priority is covered in unit tests).
+        long fixedCampaignAmount = 420_000L;
+        var campaignResult = feeCampaigns.createCampaign(
+                "QL-" + periodText + "-" + UUID.randomUUID().toString().substring(0, 8),
+                "Quản lý " + periodText,
+                "QL",
+                futurePeriod,
+                futurePeriod.atDay(25),
+                fixedCampaignAmount,
+                true,
+                "Test auto retry");
+        try {
+            assertThat(campaignResult.retriedPendingItems()).anyMatch(
+                    i -> i.feeCode().equals("QL") && i.status() == InitialFeeResult.Status.CREATED && i.billId() != null);
+            assertThat(bills.findByIssueApartmentIdAndBillingPeriodAndFeeCode(aptValid.getId(), periodText, "QL"))
+                    .isPresent()
+                    .get()
+                    .satisfies(b -> {
+                        assertThat(b.getHouseholdId()).isEqualTo(hhValid);
+                        assertThat(b.getRepresentativeResidentIdAtIssue()).isEqualTo(headValid.getId());
+                        assertThat(b.getAmount()).isEqualTo((double) fixedCampaignAmount);
+                    });
+            assertThat(bills.findByIssueApartmentIdAndBillingPeriodAndFeeCode(aptMoved.getId(), periodText, "QL"))
+                    .isEmpty();
+            assertThat(pendingInitialFees.findByHouseholdIdAndBillingPeriodAndFeeCode(hhMoved, periodText, "QL"))
+                    .isPresent()
+                    .get()
+                    .satisfies(p -> assertThat(p.getStatus()).isEqualTo(PendingInitialFeeStatus.SKIPPED));
+            assertThat(bills.findByIssueApartmentIdAndBillingPeriodAndFeeCode(aptCancelled.getId(), periodText, "QL"))
+                    .isEmpty();
+            assertThat(pendingInitialFees.findByHouseholdIdAndBillingPeriodAndFeeCode(hhCancelled, periodText, "QL"))
+                    .isPresent()
+                    .get()
+                    .satisfies(p -> assertThat(p.getStatus()).isEqualTo(PendingInitialFeeStatus.SKIPPED));
+        } finally {
+            feeCampaigns.closeCampaign(campaignResult.campaign().getId());
+        }
+    }
+
+    @Test
+    void concurrentMandatoryCampaignCreationAndReopenMandatoryMismatchReturn409() throws Exception {
+        String firstAdmin = token(account(resident(), "ADMIN"));
+        String secondAdmin = token(account(resident(), "ADMIN"));
+        int uniqueYear = 2800 + Math.floorMod(UUID.randomUUID().hashCode(), 700);
+        YearMonth period = YearMonth.of(uniqueYear, 9);
+        String suffix = UUID.randomUUID().toString().substring(0, 8).toUpperCase();
+        String mandatoryCode = "QLC_" + suffix;
+        feeTypes.createFeeType(mandatoryCode, "Phí bắt buộc đồng thời", "hộ/tháng", 50_000L, true, "Concurrency test");
+
+        String campaignsPath = "/api/admin/fee-campaigns";
+        String bodyA = """
+                {"campaignCode":"CMP-A-%s","name":"Đợt A","feeCode":"%s","period":"%s",
+                 "dueDate":"%s","defaultAmount":50000,"mandatory":true}
+                """.formatted(suffix, mandatoryCode, period, period.atDay(20));
+        String bodyB = """
+                {"campaignCode":"CMP-B-%s","name":"Đợt B","feeCode":"%s","period":"%s",
+                 "dueDate":"%s","defaultAmount":50000,"mandatory":true}
+                """.formatted(suffix, mandatoryCode, period, period.atDay(25));
+
+        var barrier = new CyclicBarrier(2);
+        var pool = Executors.newFixedThreadPool(2);
+        try {
+            var first = pool.submit(() -> {
+                barrier.await(10, TimeUnit.SECONDS);
+                return mvc.perform(post(campaignsPath).servletPath(campaignsPath)
+                        .header("Authorization", firstAdmin)
+                        .contentType("application/json").content(bodyA))
+                        .andReturn().getResponse().getStatus();
+            });
+            var second = pool.submit(() -> {
+                barrier.await(10, TimeUnit.SECONDS);
+                return mvc.perform(post(campaignsPath).servletPath(campaignsPath)
+                        .header("Authorization", secondAdmin)
+                        .contentType("application/json").content(bodyB))
+                        .andReturn().getResponse().getStatus();
+            });
+            int statusA = first.get(60, TimeUnit.SECONDS);
+            int statusB = second.get(60, TimeUnit.SECONDS);
+            assertThat(Set.of(statusA, statusB)).containsExactlyInAnyOrder(201, 409);
+        } finally {
+            pool.shutdownNow();
+        }
+
+        // Voluntary campaign closed -> FeeType switched to mandatory -> reopen must fail with 409
+        String flipCode = "DG_" + suffix;
+        var flipType = feeTypes.createFeeType(flipCode, "Đóng góp đổi cờ", "đợt", null, false, "Flip test");
+        var volCampaign = feeCampaigns.createCampaign(
+                "VOL-" + suffix, "Đợt tự nguyện", flipCode, period, period.atDay(20), null, false, null).campaign();
+        feeCampaigns.closeCampaign(volCampaign.getId());
+        feeTypes.updateFeeType(flipType.getId(), flipType.getName(), flipType.getUnit(), null, true, true, "Switched");
+
+        String reopenPath = campaignsPath + "/" + volCampaign.getId() + "/reopen";
+        mvc.perform(post(reopenPath).servletPath(reopenPath).header("Authorization", firstAdmin))
+                .andExpect(status().isConflict());
+    }
     private Apartment apartment() {
         Apartment apartment = new Apartment();
         apartment.setApartmentNumber("TEST-" + UUID.randomUUID());

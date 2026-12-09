@@ -77,6 +77,10 @@ export default function Settings() {
       setHistoryError("Hãy chọn cả ngày bắt đầu và ngày kết thúc để lọc lịch sử.");
       return;
     }
+    if (historyFrom && historyFrom > historyTo) {
+      setHistoryError("Ngày bắt đầu phải trước hoặc bằng ngày kết thúc.");
+      return;
+    }
     try {
       const token = localStorage.getItem("token");
       if (!token) throw new Error("Authentication failed: No token found!");

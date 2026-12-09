@@ -28,7 +28,7 @@ public class ApartmentFeeUnitService {
         defaultUnit.setServiceFeePerM2(15000L);
         defaultUnit.setMotorbikeParkingFeeByMonth(100000L);
         defaultUnit.setMotorbikeParkingFeeByHour(5000L);
-        defaultUnit.setCarParkingFeeByMonth(1500000L);
+        defaultUnit.setCarParkingFeeByMonth(1_200_000L);
         defaultUnit.setCarParkingFeeByHour(15000L);
         defaultUnit.setWaterFeePerM3(15000L);
         defaultUnit.setElectricityFeePerKWh(3500L);

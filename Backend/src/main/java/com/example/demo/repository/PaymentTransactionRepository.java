@@ -12,6 +12,10 @@ import java.util.Collection;
 import java.util.Optional;
 
 public interface PaymentTransactionRepository extends JpaRepository<PaymentTransaction, Long> {
+    boolean existsByBill_Id(Long billId);
+
+    boolean existsByBill_IdAndStatus(Long billId, PaymentTransactionStatus status);
+
     boolean existsByProviderAndProviderTransactionId(PaymentProvider provider, String providerTransactionId);
 
     Optional<PaymentTransaction> findFirstByBill_IdAndProviderAndStatusOrderByCreatedAtDesc(
@@ -39,4 +43,6 @@ public interface PaymentTransactionRepository extends JpaRepository<PaymentTrans
             PaymentTransactionStatus status, LocalDateTime from, LocalDateTime to);
 
     java.util.List<PaymentTransaction> findByStatus(PaymentTransactionStatus status);
+
+    java.util.List<PaymentTransaction> findByBill_Id(Long billId);
 }

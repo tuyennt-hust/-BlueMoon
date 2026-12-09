@@ -5,6 +5,7 @@ import com.example.demo.entity.Bill;
 import com.example.demo.entity.PaymentTransaction;
 import com.example.demo.entity.User;
 import com.example.demo.enums.BillStatus;
+import com.example.demo.enums.PaymentMethod;
 import com.example.demo.enums.PaymentProvider;
 import com.example.demo.enums.PaymentTransactionStatus;
 import com.example.demo.repository.BillRepository;
@@ -37,14 +38,13 @@ class PaymentServiceTest {
     @Mock private BillService billService;
     @Mock private UserRepository userRepository;
     @Mock private UserService userService;
-    @Mock private NotificationService notificationService;
 
     private PaymentService paymentService;
 
     @BeforeEach
     void setUp() {
         paymentService = new PaymentService(transactionRepository, billRepository, billService,
-                userRepository, userService, notificationService,
+                userRepository, userService,
                 "webhook-secret", "https://qr.example.test/img", "VCB", "123456789", "Test Bank");
         lenient().when(transactionRepository.save(any(PaymentTransaction.class)))
                 .thenAnswer(invocation -> invocation.getArgument(0));
@@ -68,6 +68,25 @@ class PaymentServiceTest {
     }
 
     @Test
+    void checkoutRefreshesPendingAmountAndReferenceFromCurrentBill() {
+        Bill bill = bill(12L, 42L, "RF002", 300_000d, BillStatus.UNPAID, LocalDate.now());
+        PaymentTransaction pending = new PaymentTransaction();
+        pending.setAmount(250_000L);
+        pending.setReferenceCode("RF001");
+        when(billRepository.findByIdForUpdate(12L)).thenReturn(Optional.of(bill));
+        when(userRepository.findByName("resident")).thenReturn(user(42L, false));
+        when(transactionRepository.findFirstByBill_IdAndProviderAndStatusOrderByCreatedAtDesc(
+                12L, PaymentProvider.SEPAY, PaymentTransactionStatus.PENDING)).thenReturn(Optional.of(pending));
+
+        Map<String, Object> result = paymentService.createCheckout(12L, "resident");
+
+        assertEquals(300_000L, result.get("amount"));
+        assertEquals("RF002", result.get("referenceCode"));
+        assertEquals(300_000L, pending.getAmount());
+        assertEquals("RF002", pending.getReferenceCode());
+    }
+
+    @Test
     void checkoutRejectsResidentWhoWasNotBillRepresentative() {
         Bill bill = bill(12L, 42L, "RF001", 250_000d, BillStatus.UNPAID, LocalDate.now());
         when(billRepository.findByIdForUpdate(12L)).thenReturn(Optional.of(bill));
@@ -75,6 +94,16 @@ class PaymentServiceTest {
 
         assertThrows(AccessDeniedException.class,
                 () -> paymentService.createCheckout(12L, "other-resident"));
+        verifyNoInteractions(transactionRepository);
+    }
+
+    @Test
+    void checkoutRejectsCancelledBill() {
+        Bill bill = bill(12L, 42L, "RF001", 250_000d, BillStatus.CANCELLED, LocalDate.now());
+        when(billRepository.findByIdForUpdate(12L)).thenReturn(Optional.of(bill));
+        when(userRepository.findByName("resident")).thenReturn(user(42L, false));
+
+        assertThrows(IllegalStateException.class, () -> paymentService.createCheckout(12L, "resident"));
         verifyNoInteractions(transactionRepository);
     }
 
@@ -113,7 +142,26 @@ class PaymentServiceTest {
         assertEquals("failed", result);
         assertEquals(BillStatus.UNPAID, bill.getStatus());
         verify(transactionRepository).save(argThat(tx -> tx.getStatus() == PaymentTransactionStatus.FAILED));
-        verifyNoInteractions(notificationService);
+        verify(billService, never()).settleBill(anyLong(), any(), any(), any());
+    }
+
+    @Test
+    void webhookForCancelledBillRecordsFailedTransactionWithoutSettling() {
+        Bill bill = bill(12L, 42L, "RF001", 250_000d, BillStatus.CANCELLED, LocalDate.now());
+        when(billService.getAllBills()).thenReturn(List.of(bill));
+        when(billRepository.findByIdForUpdate(12L)).thenReturn(Optional.of(bill));
+        when(transactionRepository.existsByProviderAndProviderTransactionId(PaymentProvider.SEPAY, "88"))
+                .thenReturn(false);
+        when(transactionRepository.findFirstByBill_IdAndProviderAndStatusOrderByCreatedAtDesc(
+                12L, PaymentProvider.SEPAY, PaymentTransactionStatus.PENDING)).thenReturn(Optional.empty());
+
+        String result = paymentService.processSepayWebhook(
+                webhook(88L, 250_000L, "pay RF001"), "Apikey webhook-secret");
+
+        assertEquals("failed", result);
+        assertEquals(BillStatus.CANCELLED, bill.getStatus());
+        verify(transactionRepository).save(argThat(tx -> tx.getStatus() == PaymentTransactionStatus.FAILED));
+        verify(billService, never()).settleBill(anyLong(), any(), any(), any());
     }
 
     @Test
@@ -126,7 +174,6 @@ class PaymentServiceTest {
                 webhook(88L, 250_000L, "pay RF001"), "Apikey webhook-secret"));
         verify(transactionRepository, never()).save(any());
         verifyNoInteractions(billService, billRepository);
-        verifyNoInteractions(notificationService);
     }
 
     @Test
@@ -142,7 +189,17 @@ class PaymentServiceTest {
     }
 
     @Test
-    void successfulWebhookNotifiesOnlyRepresentativeAndUsesBillLock() {
+    void paymentHistoryRejectsPartialOrReversedDateRanges() {
+        assertThrows(IllegalArgumentException.class, () -> paymentService.history(
+                "resident", false, PageRequest.of(0, 20), LocalDateTime.of(2026, 12, 1, 0, 0), null));
+        assertThrows(IllegalArgumentException.class, () -> paymentService.history(
+                "resident", false, PageRequest.of(0, 20), LocalDateTime.of(2026, 12, 2, 0, 0),
+                LocalDateTime.of(2026, 12, 1, 23, 59)));
+        verifyNoInteractions(userRepository, transactionRepository);
+    }
+
+    @Test
+    void successfulWebhookSettlesThroughBillServiceAndUsesBillLock() {
         Bill bill = bill(12L, 42L, "RF001", 250_000d, BillStatus.UNPAID, LocalDate.now());
         when(billService.getAllBills()).thenReturn(List.of(bill));
         when(billRepository.findByIdForUpdate(12L)).thenReturn(Optional.of(bill));
@@ -154,11 +211,8 @@ class PaymentServiceTest {
         assertEquals("success", paymentService.processSepayWebhook(
                 webhook(88L, 250_000L, "pay RF001"), "Apikey webhook-secret"));
 
-        assertEquals(BillStatus.PAID, bill.getStatus());
         verify(billRepository).findByIdForUpdate(12L);
-        verify(notificationService).createNotification(42L, "Đã ghi nhận thanh toán hóa đơn 12",
-                "Xác nhận thanh toán", "/user/payment");
-        verify(notificationService, times(1)).createNotification(anyLong(), any(), any(), any());
+        verify(billService).settleBill(12L, PaymentMethod.SEPAY, "88", "SEPAY_WEBHOOK");
     }
 
     @Test
@@ -170,22 +224,73 @@ class PaymentServiceTest {
 
         assertEquals(PaymentProvider.CASH, result.getProvider());
         assertEquals(PaymentTransactionStatus.SUCCESS, result.getStatus());
-        assertEquals(BillStatus.PAID, bill.getStatus());
+        assertEquals("admin", result.getRecordedBy());
         verify(billRepository).findByIdForUpdate(12L);
-        verify(notificationService).createNotification(42L, "Đã ghi nhận thanh toán hóa đơn 12",
-                "Xác nhận thanh toán", "/user/payment");
+        verify(billService).settleBill(12L, PaymentMethod.CASH, null, "admin");
+    }
+
+    @Test
+    void sepayTimestampFormatIsParsedAsVietnamLocalTime() {
+        Bill bill = bill(12L, 42L, "RF001", 250_000d, BillStatus.UNPAID, LocalDate.now());
+        SepayWebhookRequest request = webhook(88L, 250_000L, "pay RF001");
+        request.setTransactionDate("2026-12-05 11:08:33");
+        when(billService.getAllBills()).thenReturn(List.of(bill));
+        when(billRepository.findByIdForUpdate(12L)).thenReturn(Optional.of(bill));
+        when(transactionRepository.existsByProviderAndProviderTransactionId(PaymentProvider.SEPAY, "88"))
+                .thenReturn(false);
+        when(transactionRepository.findFirstByBill_IdAndProviderAndStatusOrderByCreatedAtDesc(
+                12L, PaymentProvider.SEPAY, PaymentTransactionStatus.PENDING)).thenReturn(Optional.empty());
+
+        paymentService.processSepayWebhook(request, "Apikey webhook-secret");
+
+        verify(transactionRepository).save(argThat(tx ->
+                LocalDateTime.of(2026, 12, 5, 11, 8, 33).equals(tx.getTransactionTime())));
+    }
+
+    @Test
+    void statisticsRejectsReversedDateRange() {
+        assertThrows(IllegalArgumentException.class, () -> paymentService.statistics(
+                LocalDate.of(2026, 12, 2), LocalDate.of(2026, 12, 1), false));
+        verifyNoInteractions(billService, transactionRepository);
+    }
+
+    @Test
+    void allTimeStatisticsIncludesBillsWithoutDueDateAndReportsThemSeparately() {
+        Bill undated = bill(9L, 42L, "RF009", 750d, BillStatus.UNPAID, null);
+        Bill cancelledUndated = bill(10L, 42L, "RF010", 1_000d, BillStatus.CANCELLED, null);
+        when(billService.getAllBills()).thenReturn(List.of(undated, cancelledUndated));
+        when(transactionRepository.findByStatus(PaymentTransactionStatus.SUCCESS)).thenReturn(List.of());
+
+        Map<String, Object> result = paymentService.statistics(null, null, true);
+
+        @SuppressWarnings("unchecked") Map<String, Long> invoicePeriod = (Map<String, Long>) result.get("invoiceDuePeriod");
+        @SuppressWarnings("unchecked") Map<String, Long> undatedSummary = (Map<String, Long>) result.get("undatedBills");
+        assertEquals(750L, invoicePeriod.get("receivable"));
+        assertEquals(1L, undatedSummary.get("count"));
+        assertEquals(750L, undatedSummary.get("outstanding"));
+    }
+
+    @Test
+    void cashConfirmationRejectsCancelledBill() {
+        Bill bill = bill(12L, 42L, "RF001", 250_000d, BillStatus.CANCELLED, LocalDate.now());
+        when(billRepository.findByIdForUpdate(12L)).thenReturn(Optional.of(bill));
+
+        assertThrows(IllegalStateException.class, () -> paymentService.confirmCashPayment(12L, "admin"));
+        verifyNoInteractions(transactionRepository);
+        verify(billService, never()).settleBill(anyLong(), any(), any(), any());
     }
 
     @Test
     void statisticsKeepInvoiceReceivableSeparateFromTransactionCashflow() {
         Bill dueAndPaid = bill(1L, 42L, "RF001", 1_000d, BillStatus.PAID, LocalDate.of(2026, 12, 10));
         Bill dueUnpaid = bill(2L, 42L, "RF002", 500d, BillStatus.UNPAID, LocalDate.of(2026, 12, 20));
+        Bill cancelled = bill(4L, 42L, "RF004", 900d, BillStatus.CANCELLED, LocalDate.of(2026, 12, 15));
         Bill olderBill = bill(3L, 42L, "RF003", 2_000d, BillStatus.PAID, LocalDate.of(2026, 11, 20));
         PaymentTransaction cashflow = new PaymentTransaction();
         cashflow.setStatus(PaymentTransactionStatus.SUCCESS);
         cashflow.setAmount(2_000L);
         cashflow.setTransactionTime(LocalDateTime.of(2026, 12, 5, 10, 0));
-        when(billService.getAllBills()).thenReturn(List.of(dueAndPaid, dueUnpaid, olderBill));
+        when(billService.getAllBills()).thenReturn(List.of(dueAndPaid, dueUnpaid, cancelled, olderBill));
         when(transactionRepository.findByStatus(PaymentTransactionStatus.SUCCESS)).thenReturn(List.of(cashflow));
 
         Map<String, Object> result = paymentService.statistics(

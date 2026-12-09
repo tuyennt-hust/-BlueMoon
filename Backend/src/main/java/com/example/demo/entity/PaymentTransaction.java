@@ -49,4 +49,7 @@ public class PaymentTransaction {
 
     @Column(name = "reference_code", nullable = false, length = 64)
     private String referenceCode;
+
+    @Column(name = "recorded_by", length = 100)
+    private String recordedBy;
 }
