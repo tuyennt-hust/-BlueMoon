@@ -15,7 +15,7 @@ import java.time.LocalDate;
 import java.time.LocalDateTime;
 
 @Entity
-@Check(name = "chk_fee_campaigns_status", constraints = "BINARY status IN ('OPEN','CLOSED')")
+@Check(name = "chk_fee_campaigns_status", constraints = "CAST(status AS BINARY) IN ('OPEN','CLOSED')")
 @Table(name = "fee_campaigns",
         uniqueConstraints = {
                 @UniqueConstraint(name = "uq_fee_campaign_code", columnNames = {"campaign_code"}),

@@ -23,9 +23,12 @@ import org.springframework.transaction.annotation.Transactional;
 import com.example.demo.dto.BillDTO;
 import com.example.demo.enums.BillStatus;
 import com.example.demo.enums.BillType;
+import com.example.demo.enums.FeeCampaignStatus;
 import com.example.demo.enums.PaymentMethod;
 import com.example.demo.repository.ApartmentRepository;
 import com.example.demo.repository.BillRepository;
+import com.example.demo.repository.FeeCampaignRepository;
+import com.example.demo.repository.FeeTypeRepository;
 import com.example.demo.repository.HouseholdRepository;
 import com.example.demo.repository.HouseholdRepresentativeHistoryRepository;
 import com.example.demo.repository.ResidentRepository;
@@ -33,6 +36,8 @@ import com.example.demo.repository.ResidentRepository;
 @Service
 public class BillService {
     private static final ZoneId DEFAULT_ZONE = ZoneId.of("Asia/Ho_Chi_Minh");
+    static final String BILL_PAYMENT_NOTIFICATION_ROUTE_TEMPLATE = "/bills/%d/payment";
+    static final String APARTMENT_DETAIL_NOTIFICATION_ROUTE = "/user/apartment-detail";
 
     @Autowired(required = false)
     private Clock clock;
@@ -57,6 +62,10 @@ public class BillService {
     private BillTransactionLookup billTransactionLookup;
     @Autowired(required = false)
     private ApartmentService apartmentService;
+    @Autowired(required = false)
+    private FeeCampaignRepository feeCampaignRepository;
+    @Autowired(required = false)
+    private FeeTypeRepository feeTypeRepository;
 
     public List<Bill> getAllBills() {
         return billRepository.findAll();
@@ -236,8 +245,40 @@ public class BillService {
         }
     }
 
+    private FeeCampaign validateOpenVoluntaryContributionCampaign(BillDTO billDTO) {
+        String rawCampaignCode = billDTO.getCampaignId() == null ? null : billDTO.getCampaignId().trim();
+        if (!billDTO.isParticipationConfirmed() || billDTO.getHouseholdId() == null
+                || rawCampaignCode == null || !rawCampaignCode.matches("[A-Za-z0-9_-]{1,64}")) {
+            throw new IllegalArgumentException("Cần mã đợt và xác nhận hộ tham gia đóng góp");
+        }
+        if (feeCampaignRepository == null) {
+            throw new IllegalArgumentException("Chưa cấu hình danh mục đợt thu đóng góp");
+        }
+        FeeCampaign campaign = feeCampaignRepository.findByCampaignCode(rawCampaignCode)
+                .orElseThrow(() -> new IllegalArgumentException("Đợt đóng góp không tồn tại: " + rawCampaignCode));
+        if (campaign.getStatus() != FeeCampaignStatus.OPEN) {
+            throw new IllegalArgumentException("Đợt đóng góp không ở trạng thái đang mở (OPEN): " + campaign.getCampaignCode());
+        }
+        if (campaign.isMandatory()) {
+            throw new IllegalArgumentException(
+                    "Đợt thu " + campaign.getCampaignCode() + " là khoản phí bắt buộc, không thể lập hóa đơn đóng góp tự nguyện");
+        }
+        FeeType linkedFeeType = campaign.getFeeType();
+        if (linkedFeeType == null && feeTypeRepository != null && campaign.getFeeCode() != null) {
+            linkedFeeType = feeTypeRepository.findByFeeCodeIgnoreCase(campaign.getFeeCode()).orElse(null);
+        }
+        if (linkedFeeType != null && (!linkedFeeType.isActive() || linkedFeeType.isMandatory())) {
+            throw new IllegalArgumentException(
+                    "Loại khoản thu của đợt đóng góp không hợp lệ hoặc không phải khoản tự nguyện đang hoạt động");
+        }
+        return campaign;
+    }
+
     private boolean issueBill(BillDTO billDTO, boolean requireHouseholdSnapshot) {
         validateWholeVndAmount(billDTO.getAmount());
+        FeeCampaign contributionCampaign = billDTO.getBillType() == BillType.CONTRIBUTION
+                ? validateOpenVoluntaryContributionCampaign(billDTO)
+                : null;
         Apartment lockedApartment = lockApartmentIfConfigured(billDTO.getApartmentNumber());
         Bill bill = new Bill();
         bill.setApartmentNumber(billDTO.getApartmentNumber());
@@ -252,22 +293,27 @@ public class BillService {
             String code = billDTO.getBillType() == BillType.FIXED_COST ? "QL" : "DV";
             if (!preparePeriodicBill(bill, period, code, requireHouseholdSnapshot, lockedApartment)) return false;
         } else if (billDTO.getBillType() == BillType.CONTRIBUTION) {
-            if (!billDTO.isParticipationConfirmed() || billDTO.getHouseholdId() == null
-                    || billDTO.getCampaignId() == null || !billDTO.getCampaignId().matches("[A-Za-z0-9_-]{1,64}")) {
-                throw new IllegalArgumentException("Cần mã đợt và xác nhận hộ tham gia đóng góp");
-            }
             Household payer = householdRepository.findByIdForUpdate(billDTO.getHouseholdId())
                     .orElseThrow(() -> new IllegalArgumentException("Không tìm thấy hộ tham gia"));
             if (!payer.getApartment().getApartmentNumber().equals(bill.getApartmentNumber())) {
                 throw new IllegalArgumentException("Hộ tham gia không thuộc căn hộ này");
             }
-            if (billRepository.existsByHouseholdIdAndCampaignId(payer.getId(), billDTO.getCampaignId())) return false;
+            LocalDate today = LocalDate.now(effectiveClock());
+            if (payer.getStartDate() != null && payer.getStartDate().isAfter(today)) {
+                throw new IllegalArgumentException(
+                        "Chưa đến ngày hộ bắt đầu cư trú có hiệu lực (" + payer.getStartDate() + ")");
+            }
+            if (payer.getEndDate() != null && payer.getEndDate().isBefore(today)) {
+                throw new IllegalArgumentException("Hộ tham gia đã kết thúc cư trú");
+            }
+            String canonicalCampaignCode = contributionCampaign.getCampaignCode();
+            if (billRepository.existsByHouseholdIdAndCampaignId(payer.getId(), canonicalCampaignCode)) return false;
             var head = representativeHistoryRepository.findCurrent(payer.getId(), bill.getCreatedAt())
                     .orElseThrow(() -> new IllegalArgumentException("Cần đối soát đại diện của hộ tham gia"));
             bill.setIssueApartmentId(payer.getApartment().getId());
             bill.setHouseholdId(payer.getId());
             bill.setRepresentativeResidentIdAtIssue(head.getResident().getId());
-            bill.setCampaignId(billDTO.getCampaignId());
+            bill.setCampaignId(canonicalCampaignCode);
         } else {
             snapshotHouseholdRepresentative(bill);
         }
@@ -337,6 +383,12 @@ public class BillService {
             throw new IllegalArgumentException("Không có hộ chịu phí trong kỳ");
         }
         Household payer = householdRepository.findById(payerId.get()).orElseThrow();
+        LocalDate today = LocalDate.now(effectiveClock());
+        if (payer.getStartDate() != null && payer.getStartDate().isAfter(today)) {
+            if (!requireHouseholdSnapshot) return true;
+            throw new IllegalArgumentException(
+                    "Chưa đến ngày hộ bắt đầu cư trú có hiệu lực (" + payer.getStartDate() + ")");
+        }
         LocalDate cutoff = payer.getStartDate().isAfter(period.atDay(1)) ? payer.getStartDate() : period.atDay(1);
         // Avoid LocalTime.MAX (.999999999) which MySQL DATETIME(6) rounds up to midnight of cutoff + 1 day.
         var head = representativeHistoryRepository.findCurrent(payer.getId(), cutoff.atTime(23, 59, 59));
@@ -546,10 +598,13 @@ public class BillService {
                 throw new IllegalStateException("Không thể xóa hóa đơn đã thanh toán hoặc đã phát sinh giao dịch");
             }
             resolveApartmentForBill(bill).ifPresent(apartment -> {
-                Set<Long> billIds = apartment.getBillIds();
+                Apartment targetApartment = (apartmentService != null && apartment.getApartmentNumber() != null)
+                        ? apartmentService.lockApartmentByNumber(apartment.getApartmentNumber())
+                        : apartment;
+                Set<Long> billIds = targetApartment.getBillIds();
                 if (billIds != null && billIds.remove(bill.getId())) {
-                    apartment.setBillIds(billIds);
-                    apartmentRepository.save(apartment);
+                    targetApartment.setBillIds(billIds);
+                    apartmentRepository.save(targetApartment);
                 }
             });
             billRepository.deleteById(id);
@@ -605,7 +660,7 @@ public class BillService {
                     resident.getId(),
                     notificationMessage,
                     "Bill: " + bill.getDescription(),
-                    "/bills/" + bill.getId() + "/payment"
+                    String.format(BILL_PAYMENT_NOTIFICATION_ROUTE_TEMPLATE, bill.getId())
             );
         }
     }
@@ -654,7 +709,7 @@ public class BillService {
                     resident.getId(),
                     notificationMessage,
                     "Bill: " + bill.getDescription(),
-                    "/user/apartment-detail"
+                    APARTMENT_DETAIL_NOTIFICATION_ROUTE
             );
         }
     }
@@ -714,17 +769,24 @@ public class BillService {
         for (Bill bill : billsWithDueDateApproaching) {
             Long recipient = bill.getRepresentativeResidentIdAtIssue();
             if (recipient == null) continue;
-                String reminderMessage = String.format(
-                        "NHẮC NHỞ THANH TOÁN: Hóa đơn %s cho căn hộ %s sắp đến hạn. " +
-                        "Số tiền: %,.0f VNĐ. Hạn thanh toán: %s. Vui lòng thanh toán đúng hạn!",
-                        bill.getBillType(),
-                        bill.getApartmentNumber(),
-                        bill.getAmount(),
-                        bill.getDueDate().format(DateTimeFormatter.ofPattern("dd/MM/yyyy"))
-                );
-                
-            notificationService.createNotification(recipient, reminderMessage,
-                    "Bill: " + bill.getDescription(), "/bills/" + bill.getId() + "/payment");
+            List<Resident> residents = residentRepository.findAllById(List.of(recipient));
+            if (residents.isEmpty()) continue;
+            String reminderMessage = String.format(
+                    "NHẮC NHỞ THANH TOÁN: Hóa đơn %s cho căn hộ %s sắp đến hạn. " +
+                    "Số tiền: %,.0f VNĐ. Hạn thanh toán: %s. Vui lòng thanh toán đúng hạn!",
+                    bill.getBillType(),
+                    bill.getApartmentNumber(),
+                    bill.getAmount(),
+                    bill.getDueDate().format(DateTimeFormatter.ofPattern("dd/MM/yyyy"))
+            );
+
+            for (Resident resident : residents) {
+                notificationService.createNotification(
+                        resident.getId(),
+                        reminderMessage,
+                        "Bill: " + bill.getDescription(),
+                        String.format(BILL_PAYMENT_NOTIFICATION_ROUTE_TEMPLATE, bill.getId()));
+            }
         }
     }
     public List<Bill> findByApartmentNumberAndStatus(String apartmentNumber, BillStatus billStatus) {

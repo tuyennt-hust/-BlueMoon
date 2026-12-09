@@ -6,15 +6,20 @@ import com.example.demo.dto.BillDTO;
 import com.example.demo.entity.Apartment;
 import com.example.demo.entity.ApartmentFeeUnit;
 import com.example.demo.entity.Bill;
+import com.example.demo.entity.FeeCampaign;
+import com.example.demo.entity.FeeType;
 import com.example.demo.entity.Household;
 import com.example.demo.entity.HouseholdRepresentativeHistory;
 import com.example.demo.entity.Resident;
 import com.example.demo.enums.BillStatus;
 import com.example.demo.enums.BillType;
+import com.example.demo.enums.FeeCampaignStatus;
 import com.example.demo.enums.PaymentMethod;
 import com.example.demo.repository.ApartmentFeeUnitRepository;
 import com.example.demo.repository.ApartmentRepository;
 import com.example.demo.repository.BillRepository;
+import com.example.demo.repository.FeeCampaignRepository;
+import com.example.demo.repository.FeeTypeRepository;
 import com.example.demo.repository.HouseholdRepository;
 import com.example.demo.repository.HouseholdRepresentativeHistoryRepository;
 import com.example.demo.repository.ResidentRepository;
@@ -88,6 +93,10 @@ class BillServiceBillingRulesTest {
     @Mock
     private ManagementFeePayer managementFeePayer;
     @Mock
+    private FeeCampaignRepository feeCampaignRepository;
+    @Mock
+    private FeeTypeRepository feeTypeRepository;
+    @Mock
     private EntityManager entityManager;
 
     @InjectMocks
@@ -137,8 +146,21 @@ class BillServiceBillingRulesTest {
         legacyMissingSnapshot.setDescription("Hóa đơn cũ thiếu snapshot");
         legacyMissingSnapshot.setRepresentativeResidentIdAtIssue(null);
 
+        Bill danglingResidentBill = new Bill();
+        danglingResidentBill.setId(103L);
+        danglingResidentBill.setApartmentNumber("A101");
+        danglingResidentBill.setBillType(BillType.FIXED_COST);
+        danglingResidentBill.setAmount(60_000d);
+        danglingResidentBill.setDueDate(today.plusDays(1));
+        danglingResidentBill.setDescription("Đại diện không còn trong danh mục");
+        danglingResidentBill.setRepresentativeResidentIdAtIssue(999L);
+
+        Resident validRep = new Resident();
+        validRep.setId(11L);
+        when(residentRepository.findAllById(List.of(11L))).thenReturn(List.of(validRep));
+        when(residentRepository.findAllById(List.of(999L))).thenReturn(List.of());
         when(billRepository.findBillsWithDueDateApproaching(today, reminderDate, BillStatus.UNPAID))
-                .thenReturn(List.of(snapshotBill, legacyMissingSnapshot));
+                .thenReturn(List.of(snapshotBill, legacyMissingSnapshot, danglingResidentBill));
 
         billService.sendPaymentReminders();
 
@@ -409,6 +431,19 @@ class BillServiceBillingRulesTest {
         verify(notificationService, never()).createNotification(any(), any(), any(), any());
     }
 
+    private FeeCampaign voluntaryCampaign(String code, FeeCampaignStatus status, boolean mandatory, FeeType feeType) {
+        FeeCampaign c = new FeeCampaign();
+        c.setCampaignCode(code);
+        c.setName("Đợt " + code);
+        c.setFeeCode(feeType != null ? feeType.getFeeCode() : "DONGGOP");
+        c.setFeeType(feeType);
+        c.setBillingPeriod("2026-06");
+        c.setDueDate(LocalDate.of(2026, 6, 25));
+        c.setMandatory(mandatory);
+        c.setStatus(status);
+        return c;
+    }
+
     @Test
     void saveBillContributionValidatesParticipationCampaignAndApartmentOwnership() {
         BillDTO missingConfirmation = new BillDTO();
@@ -429,6 +464,58 @@ class BillServiceBillingRulesTest {
         badCampaign.setParticipationConfirmed(true);
         assertThrows(IllegalArgumentException.class, () -> billService.saveBill(badCampaign));
 
+        // R14: Nonexistent campaignCode -> 400 IllegalArgumentException
+        when(feeCampaignRepository.findByCampaignCode("UNKNOWN-CMP")).thenReturn(Optional.empty());
+        BillDTO unknownCampaign = new BillDTO();
+        unknownCampaign.setApartmentNumber("A101");
+        unknownCampaign.setBillType(BillType.CONTRIBUTION);
+        unknownCampaign.setAmount(50_000d);
+        unknownCampaign.setHouseholdId(42L);
+        unknownCampaign.setCampaignId("UNKNOWN-CMP");
+        unknownCampaign.setParticipationConfirmed(true);
+        assertThrows(IllegalArgumentException.class, () -> billService.saveBill(unknownCampaign));
+
+        // R14: CLOSED voluntary campaign -> 400 IllegalArgumentException
+        FeeType activeVolType = new FeeType(2L, "DONGGOP", "Quỹ đóng góp", "đợt", null, false, true, null);
+        when(feeCampaignRepository.findByCampaignCode("CLOSED-CMP"))
+                .thenReturn(Optional.of(voluntaryCampaign("CLOSED-CMP", FeeCampaignStatus.CLOSED, false, activeVolType)));
+        BillDTO closedCampaign = new BillDTO();
+        closedCampaign.setApartmentNumber("A101");
+        closedCampaign.setBillType(BillType.CONTRIBUTION);
+        closedCampaign.setAmount(50_000d);
+        closedCampaign.setHouseholdId(42L);
+        closedCampaign.setCampaignId("CLOSED-CMP");
+        closedCampaign.setParticipationConfirmed(true);
+        assertThrows(IllegalArgumentException.class, () -> billService.saveBill(closedCampaign));
+
+        // R14: OPEN mandatory campaign -> 400 IllegalArgumentException
+        FeeType mandatoryType = new FeeType(1L, "QL", "Phí quản lý", "m2/tháng", 7_000L, true, true, null);
+        when(feeCampaignRepository.findByCampaignCode("QL-2026-06"))
+                .thenReturn(Optional.of(voluntaryCampaign("QL-2026-06", FeeCampaignStatus.OPEN, true, mandatoryType)));
+        BillDTO mandatoryCampaignDto = new BillDTO();
+        mandatoryCampaignDto.setApartmentNumber("A101");
+        mandatoryCampaignDto.setBillType(BillType.CONTRIBUTION);
+        mandatoryCampaignDto.setAmount(50_000d);
+        mandatoryCampaignDto.setHouseholdId(42L);
+        mandatoryCampaignDto.setCampaignId("QL-2026-06");
+        mandatoryCampaignDto.setParticipationConfirmed(true);
+        assertThrows(IllegalArgumentException.class, () -> billService.saveBill(mandatoryCampaignDto));
+
+        // R14: Inactive FeeType -> 400 IllegalArgumentException
+        FeeType inactiveVolType = new FeeType(3L, "DG_OFF", "Quỹ ngừng", "đợt", null, false, false, null);
+        when(feeCampaignRepository.findByCampaignCode("INACTIVE-CMP"))
+                .thenReturn(Optional.of(voluntaryCampaign("INACTIVE-CMP", FeeCampaignStatus.OPEN, false, inactiveVolType)));
+        BillDTO inactiveTypeDto = new BillDTO();
+        inactiveTypeDto.setApartmentNumber("A101");
+        inactiveTypeDto.setBillType(BillType.CONTRIBUTION);
+        inactiveTypeDto.setAmount(50_000d);
+        inactiveTypeDto.setHouseholdId(42L);
+        inactiveTypeDto.setCampaignId("INACTIVE-CMP");
+        inactiveTypeDto.setParticipationConfirmed(true);
+        assertThrows(IllegalArgumentException.class, () -> billService.saveBill(inactiveTypeDto));
+
+        when(feeCampaignRepository.findByCampaignCode("T06-A"))
+                .thenReturn(Optional.of(voluntaryCampaign("T06-A", FeeCampaignStatus.OPEN, false, activeVolType)));
         Apartment otherApartment = new Apartment();
         otherApartment.setApartmentNumber("B202");
         Household wrongHousehold = new Household();
@@ -447,7 +534,38 @@ class BillServiceBillingRulesTest {
     }
 
     @Test
+    void saveBillPeriodicRejectsFutureMoveInHouseholdBeforeEffectiveStartDate() {
+        ZoneId vn = ZoneId.of("Asia/Ho_Chi_Minh");
+        ReflectionTestUtils.setField(billService, "clock",
+                Clock.fixed(Instant.parse("2026-06-05T02:00:00Z"), vn));
+        Apartment apt = new Apartment();
+        apt.setId(10L);
+        apt.setApartmentNumber("A101");
+        stubApartmentLockLookup("A101", apt);
+        when(billRepository.existsByIssueApartmentIdAndBillingPeriodAndFeeCode(10L, "2026-06", "QL"))
+                .thenReturn(false);
+        when(managementFeePayer.findHouseholdId(10L, YearMonth.of(2026, 6))).thenReturn(Optional.of(77L));
+
+        Household futureHousehold = new Household();
+        futureHousehold.setId(77L);
+        futureHousehold.setApartment(apt);
+        futureHousehold.setStartDate(LocalDate.of(2026, 6, 20));
+        when(householdRepository.findById(77L)).thenReturn(Optional.of(futureHousehold));
+
+        BillDTO dto = new BillDTO("A101", BillType.FIXED_COST, "QL T6 sớm", 70_000d, LocalDate.of(2026, 6, 25));
+        dto.setBillingPeriod(YearMonth.of(2026, 6));
+        assertThrows(IllegalArgumentException.class, () -> billService.saveBill(dto));
+        verify(billRepository, never()).save(any(Bill.class));
+    }
+
+    @Test
     void saveBillContributionSkipsDuplicateCampaignAndPersistsValidCampaign() {
+        FeeType activeVolType = new FeeType(2L, "DONGGOP", "Quỹ đóng góp", "đợt", null, false, true, null);
+        when(feeCampaignRepository.findByCampaignCode("T06-A"))
+                .thenReturn(Optional.of(voluntaryCampaign("T06-A", FeeCampaignStatus.OPEN, false, activeVolType)));
+        when(feeCampaignRepository.findByCampaignCode("T06-B"))
+                .thenReturn(Optional.of(voluntaryCampaign("T06-B", FeeCampaignStatus.OPEN, false, activeVolType)));
+
         Apartment apt = new Apartment();
         apt.setId(10L);
         apt.setApartmentNumber("A101");
