@@ -2,6 +2,10 @@
 
 **Trạng thái DRAFT.** TV5 điều phối. TV1–4 và các bên gọi API duyệt theo module. Bảng dưới đây ghi mapping và lời gọi thấy trong NHIỆM VỤ 01. Từng method, tham số, payload, status, quyền và hành vi cần được xác minh trước khi dùng làm contract triển khai.
 
+## Quy ước lỗi đăng nhập — đã thống nhất TV1/TV5
+
+`POST /api/auth/login` trả `200` và JWT khi đăng nhập hợp lệ. Khi username hoặc password không hợp lệ, API trả `401 Unauthorized` với JSON `{"code":"AUTH_INVALID_CREDENTIALS","message":"Invalid username or password"}`. Không phân biệt tài khoản không tồn tại với password sai. Frontend hiển thị thông báo chung và không ghi username, password, request body, token/JWT, Authorization header, raw response hoặc parsed response chứa thông tin xác thực vào console/log.
+
 ## API hiện thấy trong mã
 
 | Module / chủ trì | Method và đường dẫn | Quan sát từ báo cáo |

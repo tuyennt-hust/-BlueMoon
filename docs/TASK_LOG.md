@@ -97,6 +97,14 @@ Tổng nghiệm thu trình duyệt **10 PASS, 1 PARTIAL, 1 BLOCKED**.
 - `HouseholdService.statusFor` tại `a9a7fb7` có thể ánh xạ `occupancyType = null` của hộ đang cư trú thành `OCCUPIED`. TV2 xác nhận cách xử lý dữ liệu legacy trước khi dùng trạng thái này trong tích hợp phí.
 - `docs/members/tv2/DECISIONS.md` còn một mục chờ xác nhận dùng khóa cũ theo `householdId`. TV2 đối chiếu và đồng bộ mục đó với `TRANS-07` và `APT-02`, dùng `apartmentId + period + feeCode`.
 
+### 2026-12-09 — BM-01/BM-04, TV1 phối hợp TV5
+
+TV5 đã đồng ý quy ước log an toàn cho chức năng đăng nhập trên Frontend và Backend: không ghi username, password, request body, token/JWT, Authorization header, raw response hoặc parsed response chứa thông tin xác thực. Đã sửa handler đăng nhập và Axios interceptor để không ghi các dữ liệu này.
+
+Đã thống nhất đăng nhập sai trả HTTP 401 với JSON `code=AUTH_INVALID_CREDENTIALS` và thông báo chung `Invalid username or password`; Frontend hiển thị `Username or password is incorrect.`. Đã sửa `AuthController`, `GlobalExceptionHandler`, `FrontEnd/src/views/auth/signIn/index.jsx` và `FrontEnd/src/services/apiConfig.js`.
+
+Kiểm tra: Frontend production build PASS WITH WARNINGS (warning có sẵn ngoài phạm vi); Backend compile PASS; login đúng HTTP 200 và có JWT; login sai HTTP 401, đúng mã/thông báo, không echo credentials/token. `git diff --check` PASS. Backend test suite chưa chạy hết do thiếu `TEST_DB_URL`, kết quả môi trường: 41 tests, 0 failures, 25 errors khi khởi tạo context.
+
 ## Cách cập nhật
 
 Mỗi mục mới ghi ngày, mã công việc, chủ trì, thay đổi chính, trạng thái, quyết định/điểm chờ, lệnh kiểm tra đã chạy và PR nếu có. Các thay đổi lớn về kiến trúc, dependency hoặc xóa chức năng cần có kế hoạch được đồng ý trước. Khi bối cảnh thay đổi, cập nhật [PROJECT_CONTEXT.md](PROJECT_CONTEXT.md).

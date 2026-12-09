@@ -29,7 +29,6 @@ public class JwtService {
     public String generateToken(String username, String role) {
         Map<String, Object> claims = new HashMap<>();
         claims.put("role", role);  // Thêm role vào claims
-        System.out.println(" Generating token for user: " + username + " with roles: " + role);
         return Jwts.builder()
                 .claims(claims)
                 .subject(username)

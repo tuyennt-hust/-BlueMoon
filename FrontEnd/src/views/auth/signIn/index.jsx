@@ -137,20 +137,20 @@ function SignIn() {
         body: JSON.stringify(requestBody),
       });
 
-      // Get raw text from server
       const rawData = await response.text();
 
-      // Check if server response is JSON
       let data;
       try {
         data = JSON.parse(rawData);
       } catch (jsonError) {
-        // If error when parsing JSON, server may return just a token string
         data = { token: rawData };
       }
 
       if (!response.ok) {
-        throw new Error(data.message || "You provided wrong information!");
+        if (response.status === 401 || data.code === "AUTH_INVALID_CREDENTIALS") {
+          throw new Error("Username or password is incorrect.");
+        }
+        throw new Error(data.message || "Unable to sign in.");
       }
 
       if (!data.token) {
@@ -182,7 +182,7 @@ function SignIn() {
         setError("Token decoding error. Token may be invalid.");
       }
     } catch (err) {
-      setError(`Error: ${err.message}`);
+      setError(err instanceof Error ? err.message : "Unable to sign in.");
     }
   };
 
