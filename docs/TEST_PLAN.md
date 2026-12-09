@@ -90,6 +90,13 @@ Xác nhận Maven 3.9.9 và Java 17 từ kết quả `-version`, rồi thay dòn
 
 Kết quả runtime được ghi tại [INT-TEST-01C](#int-test-01c--kiểm-chứng-runtime).
 
+## Tiêu chí nghiệm thu GitHub Actions CI
+
+- **Backend CI** dùng Temurin 17 và Maven 3.9.9 trên Ubuntu 24.04. MySQL 8.4.13.1 khởi tạo mới cho mỗi lượt chạy. Health check truy vấn được bằng `bluemoon_tester` trên `bluemoon_test`. Database guard và profile `test` vẫn áp dụng.
+- `./mvnw -B -ntp test` phải thành công và log không có lỗi DDL, kết nối JDBC, dữ liệu SQL (SQLState lớp `22` hoặc MySQL `1265/01000`), cú pháp hoặc quyền SQL thuộc bộ lọc. Nội dung phản hồi API lỗi có chủ đích và lỗi ràng buộc lớp `23` không kích hoạt bộ lọc SQLState. Nếu Maven thất bại sau khi Surefire đã xuất XML, job vẫn tải bản report đã lọc lên và giữ kết quả thất bại.
+- **Frontend CI** dùng Node.js 24 LTS và npm 10.8.2. Cài đặt từ lockfile, Jest ở chế độ CI và production build đều phải thành công. `CI=false` chỉ áp dụng cho bước build. Suite Jest rỗng hoặc có test lỗi làm job thất bại.
+- INT-05C ghi link lượt chạy, SHA, kết quả hai job, tình trạng DDL/SQL và khả năng tải artifact `backend-surefire`. INT-05B **STATIC VERIFIED**. Runtime **NOT RUN**.
+
 ## Ca kiểm thử ưu tiên
 
 | Mã | Phụ trách | Ca kiểm thử | Kỳ vọng |
