@@ -1,5 +1,17 @@
 # Nhật ký công việc BlueMoon
 
+## INT-MIGRATION-02F — TV5, 2026-12-09
+
+**APPROVED FOR COMMIT & PUSH** trên `feature/tv3-billing`. TV5 review tĩnh độc lập script SQL, runbook và nhật ký. Codex thực thi và bàn giao bằng chứng PASS RUNTIME của 02E trên MySQL 8.4.13, schema thử `bluemoon_test_migration_02e`. Phê duyệt này áp dụng cho commit và push ba file đã review. Migration vẫn **DRAFT** cho triển khai database thực tế. Mọi lần thực thi ở môi trường khác cần phê duyệt riêng. [Phạm vi nghiệm thu](members/tv3/migrations/DRAFT-bills-status-and-fee-catalog-runbook.md#int-migration-02f--phạm-vi-nghiệm-thu).
+
+## INT-MIGRATION-02E — TV5, 2026-12-09
+
+**PASS RUNTIME — READY FOR 02F** trên MySQL 8.4.13, clone `bluemoon_test_migration_02e`. Sửa D-R08 ở cả ba CHECK, kiểm chứng lại D-R07, mở rộng POST-15 bảo vệ metadata và gia cố lookup FeeType cùng cổng backup. Recovery khớp nguồn. First migration và idempotency đủ 9 marker, exit `0`, bảo toàn 149 hóa đơn. Rerun không có DDL đích. **MT01–MT18 đạt 18/18**. Fixture đã dọn, clone khớp trạng thái sau migration và nguồn giữ nguyên qua đối soát chỉ đọc. [Bằng chứng runtime](members/tv3/migrations/DRAFT-bills-status-and-fee-catalog-runbook.md#int-migration-02e--kết-quả-trên-clone-cô-lập).
+
+## INT-MIGRATION-02C — TV5, 2026-12-09
+
+Trên `feature/tv3-billing` tại `81c31f0`, gia cố [script DRAFT](members/tv3/migrations/DRAFT-bills-status-and-fee-catalog.sql) theo MIG-R01–R06. Bổ sung preflight trước DDL, kiểm tra khóa/FK, backfill hai trường có kiểm soát, đối soát từng ID và cổng backup/restore. [Runbook](members/tv3/migrations/DRAFT-bills-status-and-fee-catalog-runbook.md) ghi fixture MT01–MT18 và cách phục hồi sau DDL dở dang. Giữ `idx_bill_household_id` vì chưa có bằng chứng về index thay thế và phụ thuộc FK. Kiểm tra tĩnh thứ tự phase, SQL động, phạm vi DML/DDL và `git diff --check`. Runtime **NOT RUN**, chờ TV5 review và kiểm chứng trên bản sao cô lập trong INT-MIGRATION-02D.
+
 ## Trạng thái hiện tại
 
 Giai đoạn hoàn thiện các luồng nghiệp vụ chính. Baseline chạy local ngày 04/12/2026 tại `cc5b9e3` và được ghi trong [báo cáo INT-02B](BASELINE_TEST_REPORT.md). Các ca kiểm thử còn lại được theo dõi theo [kế hoạch kiểm thử](TEST_PLAN.md). [API contract](API_CONTRACT.md) và [ERD](ERD.md) còn DRAFT, chờ các thành viên phụ trách duyệt.
