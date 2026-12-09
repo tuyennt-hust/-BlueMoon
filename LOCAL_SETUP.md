@@ -163,6 +163,16 @@ npm.cmd start
 
 `REACT_APP_API_BASE_URL` là địa chỉ gốc của Backend, mặc định local là `http://localhost:9090`. Frontend tự thêm `/api` ở nơi cần thiết. Frontend dev mặc định dùng cổng 3000.
 
+## GitHub Actions CI
+
+Workflow **BlueMoon CI** chạy hai job độc lập trên Ubuntu 24.04. Backend dùng Temurin 17, Maven Wrapper 3.9.9 và MySQL 8.4.13.1 riêng cho mỗi lượt chạy. Profile `test` dùng `bluemoon_test`, tài khoản giới hạn trong schema đó và khóa JWT sinh riêng cho lượt chạy. CI không cần cấu hình SMTP hay SePay thật.
+
+Frontend dùng Node.js 24 LTS và npm 10.8.2. Jest chạy với `CI=true`. Bước production build dùng `CI=false` để cảnh báo ESLint hiện có không làm dừng build.
+
+Trên GitHub, mở **Actions → BlueMoon CI**, chọn lượt chạy theo commit rồi mở từng job để xem log. Artifact `backend-surefire` chứa bản XML đã lọc khi Surefire tạo được report và được giữ 7 ngày. Trên pull request vào `main`, xem trạng thái hai job trong tab **Checks**.
+
+INT-05B **STATIC VERIFIED**. GitHub Actions runtime **NOT RUN**, chờ INT-05C.
+
 ## Lỗi thường gặp
 
 - **`npm ci` báo `EUSAGE` ở `react-error-overlay`.** Kiểm tra đang dùng cặp `package.json` và `package-lock.json` đã đồng bộ. Baseline này dùng `react-error-overlay@6.1.0` qua `react-scripts@5.0.1` và `react-dev-utils@12.0.1`.
