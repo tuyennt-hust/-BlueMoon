@@ -114,3 +114,8 @@ Mỗi mục mới ghi ngày, mã công việc, chủ trì, thay đổi chính, t
 - **INT-05A — DESIGN COMPLETE.** Chốt hai job CI độc lập, MySQL test dùng riêng cho Backend và chính sách chạy GitHub Actions.
 - **INT-05B — STATIC VERIFIED.** Thêm `.github/workflows/ci.yml` với MySQL test, bộ lọc DDL/SQL, artifact Surefire đã lọc và job Frontend dùng Node.js 24/npm 10.8.2. Cập nhật hướng dẫn trong `LOCAL_SETUP.md` và tiêu chí nghiệm thu trong `docs/TEST_PLAN.md`. Kiểm tra YAML, cú pháp Bash, dữ liệu giả cho bộ lọc log và báo cáo, cùng `git diff --check`. GitHub Actions runtime **NOT RUN**, chờ INT-05C sau khi TV5 duyệt.
 - **INT-05B-FIX — STATIC VERIFIED.** Thêm `main` vào trigger `push` (CI-R01) và kiểm tra SQLState lớp `22` cùng MySQL `1265/01000` trong log Hibernate (CI-R03). Kiểm tra YAML, cú pháp Bash, log giả và whitespace. CI-R05 đã được TV5 xác minh PASS. GitHub Actions runtime **NOT RUN**.
+
+### 2026-12-09 — INT-05C / INT-05D, TV5
+
+- **INT-05C — PUSH CI PASS.** [BlueMoon CI run 48255401841](https://github.com/tuyennt-hust/-BlueMoon/actions/runs/48255401841) trên SHA `96a98e7612067dc6f2530999f1b9faa66a059a9c`, hoàn tất 14:51:32 (UTC+7). Backend CI và Frontend CI đều success: MySQL service/health check, Maven test và SQL diagnostics, Jest và production build. Artifact `backend-surefire` đã upload (1.841 bytes, ID `16259799416`, retention 7 ngày). Chưa đọc XML để xác nhận số ca test; negative-path CI và lọc dữ liệu nhạy cảm mới được kiểm tra tĩnh/bằng mẫu, chưa chạy lỗi có chủ đích trên Actions.
+- **INT-05D — IN PROGRESS.** Nghiệm thu PR TV5 vào main sau khi hai job trên sự kiện pull_request đạt; kiểm tra lại HEAD/base trước merge, xác minh CI trên main sau merge. Không thay đổi ruleset, không merge nhánh thành viên hoặc PR #5.
