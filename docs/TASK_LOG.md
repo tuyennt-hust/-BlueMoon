@@ -104,3 +104,7 @@ Mỗi mục mới ghi ngày, mã công việc, chủ trì, thay đổi chính, t
 | 2026-12-08 | INT-MIGRATION-01A–F, TV5 | Khảo sát read-only MySQL local và đối chiếu JPA/ERD tại `edc458c`. Dev 11 bảng, test 15 bảng/92 cột; 29 cột thiếu ở dev theo chiều so sánh đã chạy. Test có 30 ràng buộc, 28 index; D01–D16 đạt 14 PASS, 2 REVIEW do 5 hóa đơn thiếu ít nhất một snapshot, 0 FAIL theo tiêu chí khảo sát. Ghi 20 finding và đề xuất Expand–Migrate–Validate–Contract; chưa thực thi migration, chưa sửa DB/code, chưa chạy lại Maven. Còn chốt schema, owner và kiểm thử trên bản sao. [Báo cáo khảo sát](DATABASE_MIGRATION_REPORT.md). |
 
 | 2026-12-08 | INT-03B.1-R/T/REG, TV5 | Code review PASS. NotificationIntegrationTests đạt 14/14, 0 failures/errors/skipped, BUILD SUCCESS (49.758s). Regression toàn Backend đạt 41/41, 0 failures/errors/skipped, BUILD SUCCESS (28.639s). Frontend và kiểm thử tích hợp đầu cuối còn chờ nghiệm thu. |
+
+### 2026-12-09 — TV5-COORD-02
+
+Ánh xạ tường minh sáu property SePay trong `application.properties` sau khi đối chiếu `PaymentService` tại `a3e741d`. `SEPAY_API_KEY` dành cho tích hợp API sau này và hiện chưa được service dùng. Cập nhật `LOCAL_SETUP.md` với cách đặt và dọn biến SePay trong PowerShell, phân biệt mock với xác minh thực tế, và thay chỉ dẫn `DB_URL` cho integration test bằng `TEST_DB_*` trên `bluemoon_test` cùng `APP_JWT_SECRET`. Kiểm tra tĩnh bằng `git diff --check`, `git diff --stat`, `git diff --name-only` và rà diff ba file. PR #5 của TV4 chưa merge. Xác minh SePay runtime **NOT RUN**. Không có migration database.
