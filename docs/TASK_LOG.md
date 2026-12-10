@@ -105,6 +105,12 @@ TV5 đã đồng ý quy ước log an toàn cho chức năng đăng nhập trên
 
 Kiểm tra: Frontend production build PASS WITH WARNINGS (warning có sẵn ngoài phạm vi); Backend compile PASS; login đúng HTTP 200 và có JWT; login sai HTTP 401, đúng mã/thông báo, không echo credentials/token. `git diff --check` PASS. Backend test suite chưa chạy hết do thiếu `TEST_DB_URL`, kết quả môi trường: 41 tests, 0 failures, 25 errors khi khởi tạo context.
 
+### 2026-12-10 — TV1-F05/F06 và regression auth
+
+- Sửa `UserModal` để validation không gọi `trim()` trên giá trị thiếu; chuẩn hóa lỗi runtime của đăng ký thành JSON `AUTH_REGISTRATION_FAILED` với thông báo chung, không trả chi tiết exception. Form đăng ký cũng không ghi request/response nhạy cảm ra console.
+- Frontend regression: `npm.cmd test -- --watchAll=false` đạt **21/21 PASS**; `npm.cmd run build` đạt **PASS WITH WARNINGS** với cảnh báo có sẵn ngoài phạm vi thay đổi. `git diff --check` đạt PASS.
+- Regression runtime login sai và Backend suite chưa chạy được trong môi trường này vì MySQL `127.0.0.1:3306` chưa hoạt động và chưa có cấu hình `TEST_DB_*`; Backend compile chưa hoàn tất do Maven phải tải dependency mới.
+
 ## Cách cập nhật
 
 Mỗi mục mới ghi ngày, mã công việc, chủ trì, thay đổi chính, trạng thái, quyết định/điểm chờ, lệnh kiểm tra đã chạy và PR nếu có. Các thay đổi lớn về kiến trúc, dependency hoặc xóa chức năng cần có kế hoạch được đồng ý trước. Khi bối cảnh thay đổi, cập nhật [PROJECT_CONTEXT.md](PROJECT_CONTEXT.md).
