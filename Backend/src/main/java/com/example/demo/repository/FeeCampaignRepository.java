@@ -14,6 +14,7 @@ import java.util.Optional;
 
 @Repository
 public interface FeeCampaignRepository extends JpaRepository<FeeCampaign, Long> {
+    @Lock(LockModeType.PESSIMISTIC_READ)
     Optional<FeeCampaign> findByCampaignCode(String campaignCode);
 
     boolean existsByCampaignCode(String campaignCode);

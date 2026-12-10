@@ -86,7 +86,7 @@ public class AdminBillController {
             try {
                 if (billService.saveBill(item)) created++;
                 else existing++;
-            } catch (IllegalArgumentException ex) {
+            } catch (IllegalArgumentException | IllegalStateException ex) {
                 errors.add(new ItemError(trimmed, ex.getMessage()));
             } catch (DataAccessException ex) {
                 errors.add(new ItemError(trimmed, "Không lưu được hóa đơn; có thể thử lại"));

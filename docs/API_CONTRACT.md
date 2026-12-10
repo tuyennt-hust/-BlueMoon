@@ -67,16 +67,21 @@ Payload webhook chi tiết cần được đối chiếu với cấu hình SePay
 | `GET /api/admin/apartments/{apartmentId}/households` | `apartmentId` trên đường dẫn | Danh sách `HouseholdResponse` |
 
 - `CreateHouseholdRequest` bắt buộc có `apartmentId`, `headResidentId`, `startDate` (`LocalDate`) và `residenceType`. `previousMembershipId` và `occupancyType` là tùy chọn.
-- `HouseholdResponse` gồm `id`, `apartmentId`, `occupancyType`, `startDate`, `endDate`.
+- `HouseholdResponse` gồm `id`, `apartmentId`, `occupancyType`, `startDate`, `endDate`, `initialFeeStatus` (`PENDING`, `COMPLETED`, `NEEDS_REVIEW`, hoặc `null` với bản ghi legacy chưa đối soát).
 - `residenceType` là loại cư trú của thành viên. `occupancyType` là hình thức ở của hộ, gồm `OWNER_OCCUPIED` (chủ ở) và `RENTAL` (thuê). Khi tạo hộ, thiếu `occupancyType` hoặc truyền `null` thì mặc định `OWNER_OCCUPIED`. Dữ liệu lịch sử cần đối soát riêng, không suy diễn theo mặc định của request tạo mới.
 - Các mã lỗi nghiệp vụ đã quan sát qua đối chiếu tĩnh gồm HTTP 400, 403, 404 và 409. Điều kiện và payload lỗi đầy đủ còn chờ TV2 xác nhận.
 
-### INT-06A — Tích hợp TV2–TV3 (DRAFT)
+### INT-06B.1 — Tích hợp TV2–TV3 `InitialFeeService` (DRAFT — TV5 đã duyệt phương án, chờ nghiệm thu tích hợp)
 
-- Theo `TRANS-07` và `APT-02`, giao diện dự kiến là `InitialFeeService.ensureInitialFees(householdId, effectiveFrom)`. TV2 truyền ngày cư trú có hiệu lực khi căn chuyển từ 0 sang 1 hộ cư trú có hiệu lực.
-- Với phí bắt buộc theo căn và kỳ, khóa chống trùng DB là `apartmentId + period + feeCode`. Retry chỉ tạo hóa đơn còn thiếu và giữ nguyên hóa đơn đã có. Đóng góp tự nguyện phân biệt theo đợt. Hộ không tham gia không bị ghi công nợ bắt buộc.
-- **OPEN DECISION (TV2–TV3).** Xác định hộ chịu phí khi hai hộ lần lượt ở cùng căn trong cùng kỳ, ngày chốt phí và cách phân bổ, phí thuê giữa kỳ, phát hành muộn cho hộ đã rời đi và đối soát `occupancyType` lịch sử.
-- **DRAFT / PENDING OWNER (TV3, phối hợp TV2 và TV5).** Chờ chốt nguồn dữ liệu tham chiếu căn hộ/hộ, đơn giá và quy tắc kỳ thu. Endpoint và payload của loại khoản thu, đợt thu, tạo hóa đơn hàng loạt và truy vấn hóa đơn theo hộ cũng chờ chốt.
+- Giao diện tích hợp nội bộ: `InitialFeeService.ensureInitialFees(Long householdId, LocalDate effectiveFrom)`.
+  - TV2 (`HouseholdService`) kích hoạt ngay khi tạo hộ có `startDate <= today` (theo `Clock` dự án `Asia/Ho_Chi_Minh`, gồm cả lịch nhập lùi ngày), hoặc khi đồng bộ ngày hiệu lực (`synchronizeApartmentStatuses`) cho các hộ đang ở trạng thái `InitialFeeStatus.PENDING` đã tới ngày cư trú. Không gọi lại khi chỉ thêm thành viên (`addMember`), đổi trạng thái cư trú/tạm vắng hoặc sửa thông tin thông thường.
+  - TV3 (`DefaultInitialFeeService`) trả `InitialFeeResult` theo từng khoản (`CREATED`, `ALREADY_EXISTS` luôn có `billId != null`, `WAITING_FOR_PERIOD`, `NEEDS_REVIEW`, `NOT_APPLICABLE` phân biệt `GENUINELY_NOT_APPLICABLE` và `INVALID_DATA_OR_EFFECTIVE_DATE`), lưu yêu cầu chờ trong `pending_initial_fee_requests` và tự retry idempotent các khoản `WAITING_FOR_PERIOD` khi mở đợt thu bắt buộc (`QL`, `DV`).
+- Ba trạng thái tổng hợp `Household.initialFeeStatus` (`InitialFeeStatus`):
+  - `NEEDS_REVIEW`: Có ít nhất một khoản `NEEDS_REVIEW` (như khoản `THUE` của hộ `RENTAL`, hóa đơn hiện có đã `CANCELLED`, thiếu đại diện/diện tích), dữ liệu/ngày hiệu lực không hợp lệ (`INVALID_DATA_OR_EFFECTIVE_DATE`), hoặc bản ghi legacy thiếu `occupancyType` (không tự suy diễn). Các khoản `NEEDS_REVIEW` không được retry tự động; các khoản `WAITING_FOR_PERIOD` độc lập của cùng hộ vẫn được TV3 xử lý bình thường.
+  - `PENDING`: Không có `NEEDS_REVIEW` nhưng chưa tới ngày cư trú hiệu lực hoặc còn ít nhất một khoản `WAITING_FOR_PERIOD`.
+  - `COMPLETED`: Tất cả khoản phí áp dụng cho hộ đều `CREATED` hoặc `ALREADY_EXISTS` hợp lệ (kèm các khoản thực sự không áp dụng `GENUINELY_NOT_APPLICABLE`, ví dụ hộ `OWNER_OCCUPIED` thay thế giữa kỳ không chịu trùng `QL`/`DV` của hộ đầu kỳ). Khi TV3 retry thành công đợt thu còn thiếu, `HouseholdInitialFeeStatusService` đồng bộ lại `Household.initialFeeStatus` để hộ không giữ `PENDING` vô thời hạn.
+- Với phí bắt buộc theo căn và kỳ (`QL`, `DV`), khóa chống trùng DB là `(issue_apartment_id, billing_period, fee_code)` (hộ đầu kỳ hoặc hộ đầu tiên vào căn trong kỳ chịu phí; không chia ngày, tạm vắng không đổi phí). Đóng góp tự nguyện (`CONTRIBUTION`) chống trùng theo `(household_id, campaign_id)`, bắt buộc khớp đợt `FeeCampaign` đang `OPEN`, `mandatory = false` và có xác nhận tham gia; hộ không tham gia không bị ghi công nợ.
+- Scheduler tiếp tục mặc định tắt (`bluemoon.scheduling.enabled=false`) cho đến khi TV5 nghiệm thu tích hợp và full regression đạt yêu cầu.
 - **Phạm vi.** V1 gồm phí quản lý, phí dịch vụ, đóng góp tự nguyện và các chức năng bắt buộc của đề bài. V2 gồm gửi xe và thu hộ điện, nước, internet. Phí ô tô là 1.200.000 VNĐ/xe/tháng. SePay thực tế là phần mở rộng đã thống nhất. Phí thuê thuộc nghiệp vụ bổ sung cho `RENTAL`. [Nhật ký](TASK_LOG.md) · [Checklist học phần](COURSE_CHECKLIST.md)
 
 ### Các điểm chờ khác

@@ -13,7 +13,7 @@ import java.time.LocalDate;
 import java.time.LocalDateTime;
 
 @Entity
-@Check(name = "chk_bills_status", constraints = "BINARY status IN ('UNPAID','PAID','CANCELLED')")
+@Check(name = "chk_bills_status", constraints = "CAST(status AS BINARY) IN ('UNPAID','PAID','CANCELLED')")
 @Table(name = "bills",
         uniqueConstraints = {
                 @UniqueConstraint(name = "uq_bill_apartment_period_fee",

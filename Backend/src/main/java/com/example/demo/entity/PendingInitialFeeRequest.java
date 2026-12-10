@@ -14,7 +14,7 @@ import java.time.LocalDate;
 import java.time.LocalDateTime;
 
 @Entity
-@Check(name = "chk_pending_initial_fee_status", constraints = "BINARY status IN ('WAITING_FOR_PERIOD','COMPLETED','NEEDS_REVIEW','SKIPPED')")
+@Check(name = "chk_pending_initial_fee_status", constraints = "CAST(status AS BINARY) IN ('WAITING_FOR_PERIOD','COMPLETED','NEEDS_REVIEW','SKIPPED')")
 @Table(name = "pending_initial_fee_requests",
         uniqueConstraints = {
                 @UniqueConstraint(name = "uq_pending_initial_fee_household_period_code",
