@@ -126,7 +126,8 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
         if ("GET".equalsIgnoreCase(request.getMethod()) && "/api/user/legacy-bills".equals(path)) {
             return true;
         }
-        // TV4's payment handler must call UserService.canRestrictedUserAccessBill before processing the bill ID.
-        return "POST".equalsIgnoreCase(request.getMethod()) && "/api/payments/process".equals(path);
+        // Checkout performs an ownership check for the specific bill ID in PaymentService.
+        return "POST".equalsIgnoreCase(request.getMethod())
+                && path.matches("/api/payments/bills/[0-9]+/checkout");
     }
 }
