@@ -1,5 +1,6 @@
 package com.example.demo.service;
 
+import com.example.demo.dto.UserDTO;
 import com.example.demo.entity.Resident;
 import com.example.demo.entity.User;
 import com.example.demo.entity.Bill;
@@ -10,14 +11,17 @@ import com.example.demo.repository.ResidentRepository;
 import com.example.demo.repository.UserRepository;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.InOrder;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.security.crypto.password.PasswordEncoder;
 
 import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -28,7 +32,27 @@ class UserServiceTest {
     @Mock private HouseholdMemberRepository householdMemberRepository;
     @Mock private BillRepository billRepository;
     @Mock private ApartmentService apartmentService;
+    @Mock private PasswordEncoder passwordEncoder;
     @InjectMocks private UserService userService;
+
+    @Test
+    void registeringResidentLocksRequestedApartmentBeforePersistingResident() {
+        UserDTO request = new UserDTO();
+        request.setName("test-user");
+        request.setPassword("secret-password");
+        request.setFullName("Test Resident");
+        request.setAge(20L);
+        request.setPhone("0123456789");
+        request.setEmail("resident@example.test");
+        request.setApartmentNumbers(java.util.Set.of("A-7"));
+        when(passwordEncoder.encode("secret-password")).thenReturn("encoded");
+
+        userService.addUser(request);
+
+        InOrder order = inOrder(apartmentService, residentRepository);
+        order.verify(apartmentService).lockApartmentsForUpdate(java.util.Set.of("A-7"));
+        order.verify(residentRepository).save(org.mockito.ArgumentMatchers.any(Resident.class));
+    }
 
     @Test
     void deletingAccountKeepsResidentWhenHouseholdHistoryReferencesIt() {

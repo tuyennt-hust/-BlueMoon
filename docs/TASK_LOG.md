@@ -116,3 +116,20 @@ Mỗi mục mới ghi ngày, mã công việc, chủ trì, thay đổi chính, t
 ### 2026-12-09 — TV5-COORD-02
 
 Ánh xạ tường minh sáu property SePay trong `application.properties` sau khi đối chiếu `PaymentService` tại `a3e741d`. `SEPAY_API_KEY` dành cho tích hợp API sau này và hiện chưa được service dùng. Cập nhật `LOCAL_SETUP.md` với cách đặt và dọn biến SePay trong PowerShell, phân biệt mock với xác minh thực tế, và thay chỉ dẫn `DB_URL` cho integration test bằng `TEST_DB_*` trên `bluemoon_test` cùng `APP_JWT_SECRET`. Kiểm tra tĩnh bằng `git diff --check`, `git diff --stat`, `git diff --name-only` và rà diff ba file. PR #5 của TV4 chưa merge. Xác minh SePay runtime **NOT RUN**. Không có migration database.
+
+### 2026-12-09 — INT-05A và INT-05B, TV5
+
+- **INT-05A — DESIGN COMPLETE.** Chốt hai job CI độc lập, MySQL test dùng riêng cho Backend và chính sách chạy GitHub Actions.
+- **INT-05B — STATIC VERIFIED.** Thêm `.github/workflows/ci.yml` với MySQL test, bộ lọc DDL/SQL, artifact Surefire đã lọc và job Frontend dùng Node.js 24/npm 10.8.2. Cập nhật hướng dẫn trong `LOCAL_SETUP.md` và tiêu chí nghiệm thu trong `docs/TEST_PLAN.md`. Kiểm tra YAML, cú pháp Bash, dữ liệu giả cho bộ lọc log và báo cáo, cùng `git diff --check`. GitHub Actions runtime **NOT RUN**, chờ INT-05C sau khi TV5 duyệt.
+- **INT-05B-FIX — STATIC VERIFIED.** Thêm `main` vào trigger `push` (CI-R01) và kiểm tra SQLState lớp `22` cùng MySQL `1265/01000` trong log Hibernate (CI-R03). Kiểm tra YAML, cú pháp Bash, log giả và whitespace. CI-R05 đã được TV5 xác minh PASS. GitHub Actions runtime **NOT RUN**.
+
+### 2026-12-09 — INT-05C / INT-05D, TV5
+
+- **INT-05C — PUSH CI PASS.** [BlueMoon CI run 48255401841](https://github.com/tuyennt-hust/-BlueMoon/actions/runs/48255401841) trên SHA `96a98e7612067dc6f2530999f1b9faa66a059a9c`, hoàn tất 14:51:32 (UTC+7). Backend CI và Frontend CI đều success: MySQL service/health check, Maven test và SQL diagnostics, Jest và production build. Artifact `backend-surefire` đã upload (1.841 bytes, ID `16259799416`, retention 7 ngày). Chưa đọc XML để xác nhận số ca test; negative-path CI và lọc dữ liệu nhạy cảm mới được kiểm tra tĩnh/bằng mẫu, chưa chạy lỗi có chủ đích trên Actions.
+- **INT-05D — IN PROGRESS.** Nghiệm thu PR TV5 vào main sau khi hai job trên sự kiện pull_request đạt; kiểm tra lại HEAD/base trước merge, xác minh CI trên main sau merge. Không thay đổi ruleset, không merge nhánh thành viên hoặc PR #5.
+
+### 2026-12-09 — INT-05D, TV5 — ACCEPTED / COMPLETE
+
+- [PR #9](https://github.com/tuyennt-hust/-BlueMoon/pull/9) đã merge bằng merge commit `52ecc1972cf198720549b4404b602687e650efcc` sau khi [CI pull_request 48256062661](https://github.com/tuyennt-hust/-BlueMoon/actions/runs/48256062661) tại `89eb2dd` đạt success cho cả Backend và Frontend.
+- [CI main 48256599333](https://github.com/tuyennt-hust/-BlueMoon/actions/runs/48256599333) tại merge commit đạt success (15:00:03 UTC+7); MySQL health check, Maven test/SQL diagnostics, Jest, build và upload artifact đều đạt. [CI TV5 48256725986](https://github.com/tuyennt-hust/-BlueMoon/actions/runs/48256725986) cùng SHA đạt success (15:00:45 UTC+7).
+- TV5 xác nhận local main, local TV5 và hai remote đã đồng bộ fast-forward tại `52ecc19`, working tree sạch. Ruleset `28818348` giữ nguyên ACTIVE; PR #5 vẫn OPEN. INT-05A–D hoàn thành; CI là baseline tự động, không thay thế review nghiệp vụ/E2E. Số ca test XML chưa được kiểm độc lập; negative-path CI mới xác minh tĩnh/bằng mẫu. Không thay đổi workflow, nghiệp vụ, database hay ruleset trong lần ghi nhận nghiệm thu này.

@@ -53,7 +53,7 @@ public class HouseholdController {
             @Valid @RequestBody CreateHouseholdRequest request) {
         Household household = householdService.createHouseholdWithHead(
                 request.apartmentId(), request.headResidentId(), request.startDate(), request.residenceType(),
-                request.previousMembershipId());
+                request.previousMembershipId(), request.occupancyType());
         return ResponseEntity.status(HttpStatus.CREATED).body(toHouseholdResponse(household));
     }
 
@@ -170,6 +170,7 @@ public class HouseholdController {
         return new HouseholdResponse(
                 household.getId(),
                 household.getApartment().getId(),
+                household.getOccupancyType(),
                 household.getStartDate(),
                 household.getEndDate());
     }
