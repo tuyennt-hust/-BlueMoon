@@ -160,3 +160,23 @@ Các lựa chọn sau thay thế các đề xuất trước đó trong mục 6. 
 **Nguồn đối chiếu:** [README](../../../README.md), [hướng dẫn local](../../../LOCAL_SETUP.md), [hướng dẫn nhóm tại commit đã đọc](https://github.com/tuyennt-hust/-BlueMoon/blob/edc458c/AGENTS.md) và [bộ tài liệu trên main tại cùng commit](https://github.com/tuyennt-hust/-BlueMoon/tree/edc458c/docs). Không cần đổi nhánh để tra: ví dụ `git show origin/main:docs/FILE_OWNERSHIP.md` hoặc `git show origin/main:docs/TEST_PLAN.md`.
 
 **Chốt sau review R13–R14 & triển khai `INT-06B.1` (TV5 phê duyệt 10/12):** Pending giữ ngày yêu cầu gốc khi retry, kể cả khi lịch cư trú đổi trong cùng tháng. Import không giữ khóa QL/DV cho hộ chưa tới ngày vào ở. Phát hành đóng góp và đóng đợt dùng khóa trên cùng dòng campaign. Tại `INT-06B.1`, bổ sung `InitialFeeStatus.NEEDS_REVIEW` (`Household.initialFeeStatus` ánh xạ `VARCHAR(20)` và trả qua `HouseholdResponse`), phân biệt `NOT_APPLICABLE` thực sự không áp dụng (`GENUINELY_NOT_APPLICABLE`) với dữ liệu/ngày hiệu lực không hợp lệ (`INVALID_DATA_OR_EFFECTIVE_DATE`), không tự suy diễn dữ liệu legacy thiếu `occupancyType`, nối điểm gọi `ensureInitialFees` trong `HouseholdService` khi tạo hộ có hiệu lực hoặc khi đồng bộ ngày hiệu lực `synchronizeApartmentStatuses` (khóa `Apartment` theo thứ tự ID, không gọi lại khi `addMember` hoặc sửa thông thường), và đồng bộ lại `Household.initialFeeStatus` qua `HouseholdInitialFeeStatusService` ngay sau khi TV3 retry các khoản `WAITING_FOR_PERIOD` (giữ nguyên các khoản `NEEDS_REVIEW` không retry tự động). Scheduler tiếp tục mặc định tắt. Kết quả kiểm tra ghi trong [nhật ký nhóm](../../TASK_LOG.md).
+
+### Giao diện quản trị billing tại `/admin/bill` (10/12)
+
+Trang `/admin/bill` (route cũ, không sửa `routes.js`/`App.js` của TV5) chia thành 3 tab Chakra `Tabs` (`isLazy`, `keepMounted`: tab chỉ gọi API khi mở lần đầu). Mọi lời gọi mới đi qua `FrontEnd/src/views/admin/bill/billingApi.js` (Axios + Bearer từ `localStorage`, không log token, không dùng `services/apiConfig.js`).
+
+| Tab / màn hình | File | API |
+|---|---|---|
+| Hóa đơn & Lập lô định kỳ — danh sách, tra cứu snapshot, CRUD/hủy/xác nhận tiền mặt (giữ nguyên) | `index.jsx`, `BillTable.js`, `BillModal.js` | `GET/POST /api/admin/bills`, `PUT /api/admin/bills/edit/{id}`… |
+| Lập lô định kỳ (T06-07) | `PeriodBatchForm.jsx` | `POST /api/admin/bills/batch` |
+| Gợi ý đợt đóng góp khi tạo bill `CONTRIBUTION` | `BillModal.js` | `GET /api/admin/fee-campaigns?status=OPEN` (lọc `mandatory=false`) |
+| Danh mục khoản thu — xem/lọc, tạo, sửa, bật/tắt hoạt động (không có xóa) | `FeeTypeManager.jsx` | `GET/POST /api/admin/fee-types`, `GET/PUT /api/admin/fee-types/{id}` |
+| Đợt thu — xem/lọc, tạo, chi tiết, đóng, mở lại, tóm tắt `retriedPendingItems` | `FeeCampaignManager.jsx` | `GET/POST /api/admin/fee-campaigns`, `GET /{id}`, `POST /{id}/close`, `POST /{id}/reopen` |
+| Phí ban đầu chờ xử lý (chỉ xem, lọc trạng thái) | `FeeCampaignManager.jsx` | `GET /api/admin/fee-campaigns/pending-initial-fees?status=` |
+
+Quyết định khác với bản nháp `TASK_SPEC.md`: lô định kỳ chỉ có `FIXED_COST`/`SERVICE_COST` vì `BillType` và `AdminBillController.issueBatch` chỉ nhận hai loại này (bản nháp liệt kê `MANAGEMENT_FEE`, `PARKING`… không tồn tại trong enum); giữ tên prop `onIssued` và chỉ làm mới bảng khi `created > 0`; danh sách căn bỏ mục trùng trước khi gửi; đóng đợt cần xác nhận, mở lại gọi ngay vì Backend tự chặn bằng `409`.
+
+**Chờ TV4/TV5 quyết định:**
+1. Route đích thông báo hóa đơn: `BillService` dùng `/bills/{id}/payment` và `/user/apartment-detail`, nhưng `notificationDestination` trong `NavbarLinksAdmin.js` chỉ điều hướng tới path có trong `routes.js` (`/user/payment`, `/user/profile`…), nên bấm thông báo hóa đơn chỉ đánh dấu đã đọc. Phương án A (đề xuất): đổi link sang `/user/payment?billId={id}` và `/user/payment`. Phương án B: TV4/TV5 khai báo route/alias cho hai path cũ. TV3 không tự đổi hằng số khi chưa chốt.
+2. Giữ 3 tab trong `/admin/bill` hay tách mục menu riêng trong `routes.js`.
+3. `docs/API_CONTRACT.md` chưa có dòng cho `fee-types`, `fee-campaigns`, `pending-initial-fees`, `bills/batch`; cần TV5 bổ sung consumer theo bảng trên.

@@ -1,6 +1,21 @@
-import { Alert, Box, Button, Flex, FormLabel, Input, SimpleGrid } from "@chakra-ui/react";
+import {
+  Alert,
+  Box,
+  Button,
+  Flex,
+  FormLabel,
+  Input,
+  SimpleGrid,
+  Tab,
+  TabList,
+  TabPanel,
+  TabPanels,
+  Tabs,
+} from "@chakra-ui/react";
 import PeriodBatchForm from "./PeriodBatchForm";
 import BillTable from "./BillTable";
+import FeeTypeManager from "./FeeTypeManager";
+import FeeCampaignManager from "./FeeCampaignManager";
 import { useEffect, useState, useCallback, useRef } from "react";
 import axios from "axios";
 import { columnsBillDataColumns } from "./ColumnsData";
@@ -8,6 +23,32 @@ import { columnsBillDataColumns } from "./ColumnsData";
 const API_BASE_URL = process.env.REACT_APP_API_BASE_URL;
 
 export default function Settings() {
+  return (
+    <Box pt={{ base: "130px", md: "80px", xl: "80px" }}>
+      {/* isLazy + keepMounted: chỉ gọi API khi mở tab lần đầu và giữ trạng thái khi chuyển tab. */}
+      <Tabs variant="soft-rounded" colorScheme="brand" isLazy lazyBehavior="keepMounted">
+        <TabList mb="20px" flexWrap="wrap" gap="2">
+          <Tab>Hóa đơn &amp; Lập lô định kỳ</Tab>
+          <Tab>Danh mục khoản thu</Tab>
+          <Tab>Đợt thu &amp; Phí chờ ban đầu</Tab>
+        </TabList>
+        <TabPanels>
+          <TabPanel p="0">
+            <BillsPanel />
+          </TabPanel>
+          <TabPanel p="0">
+            <FeeTypeManager />
+          </TabPanel>
+          <TabPanel p="0">
+            <FeeCampaignManager />
+          </TabPanel>
+        </TabPanels>
+      </Tabs>
+    </Box>
+  );
+}
+
+function BillsPanel() {
   const [tableComplaintData, setTableComplaintData] = useState(null);
   const [loadError, setLoadError] = useState("");
   const [queryHouseholdId, setQueryHouseholdId] = useState("");
@@ -85,7 +126,7 @@ export default function Settings() {
   }, [fetchComplaintData]);
 
   return (
-    <Box pt={{ base: "130px", md: "80px", xl: "80px" }}>
+    <Box>
       <SimpleGrid
         mb="20px"
         columns={{ sm: 1, md: 1 }}
