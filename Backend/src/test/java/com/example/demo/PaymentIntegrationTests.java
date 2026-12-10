@@ -117,14 +117,18 @@ class PaymentIntegrationTests {
         Bill otherBill = checkoutBill(ThreadLocalRandom.current().nextLong(1_000_000L, Long.MAX_VALUE));
         String authorization = "Bearer " + jwtService.generateToken(
                 formerRepresentative.getName(), "ROLE_RESIDENT");
+        String ownCheckoutPath = "/api/payments/bills/" + ownBill.getId() + "/checkout";
+        String otherCheckoutPath = "/api/payments/bills/" + otherBill.getId() + "/checkout";
 
         mvc.perform(post("/api/payments/bills/{billId}/checkout", ownBill.getId())
+                        .servletPath(ownCheckoutPath)
                         .header("Authorization", authorization))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.billId").value(ownBill.getId().intValue()))
                 .andExpect(jsonPath("$.status").value("PENDING"));
 
         mvc.perform(post("/api/payments/bills/{billId}/checkout", otherBill.getId())
+                        .servletPath(otherCheckoutPath)
                         .header("Authorization", authorization))
                 .andExpect(status().isForbidden());
 
