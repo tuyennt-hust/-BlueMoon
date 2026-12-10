@@ -87,3 +87,11 @@ Payload webhook chi tiết cần được đối chiếu với cấu hình SePay
 - **TV5 và mọi chủ API.** Base URL và prefix `/api`, hành vi lỗi, cấu trúc phân trang/lọc, timezone, việc dùng API client chung, và chốt tương thích cho consumer đã có.
 
 Mỗi endpoint chuyển khỏi DRAFT sau khi có người quản lý, consumer rà soát và ghi rõ method, URL, auth, params/body, response và lỗi. Ví dụ dùng dữ liệu giả. Tham chiếu [yêu cầu](REQUIREMENTS.md), [ERD](ERD.md) và [kế hoạch test](TEST_PLAN.md).
+
+### TV4 payment integration update — DRAFT, cần TV3 và TV5 rà soát
+
+- `POST /api/admin/bills/{id}/confirm-payment` và `POST /api/bills/{id}/mark-paid` tiếp tục yêu cầu ADMIN; điều phối qua `PaymentService.confirmCashPayment`, tạo giao dịch `CASH/SUCCESS`, lưu `recorded_by` và gọi `BillService.settleBill`. Hóa đơn legacy chưa có `paymentReferenceCode` dùng mã đối soát nội bộ `BILL-{Bill.id}`.
+- `payment_transactions` bổ sung `recorded_by` nullable. Giao dịch tiền mặt lưu tên admin; SePay để trống. Cần TV3 xác nhận response/audit contract và TV5 duyệt schema.
+- `GET /api/admin/payments/statistics` trả `undatedBills` riêng khi thiếu `dueDate`; `count` là số nguyên 64-bit. Hóa đơn không hạn được tính trong all-time, loại khỏi kỳ ngày; `CANCELLED` bị loại khỏi tổng phải thu.
+- SePay `transactionDate` dạng `yyyy-MM-dd HH:mm:ss` được hiểu theo `Asia/Ho_Chi_Minh`; ISO có offset được đổi về giờ Việt Nam. Timestamp sai trả payload lỗi. Cần đối chiếu lần cuối với sandbox SePay.
+- Callback trùng cùng `(provider, provider_transaction_id)` là một giao dịch. ID giao dịch khác đến khi bill đã `PAID` được lưu `FAILED`, không settle lần hai. Reference không khớp bill trả `unmatched`, không tạo transaction.
