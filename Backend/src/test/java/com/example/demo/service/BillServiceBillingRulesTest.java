@@ -689,8 +689,6 @@ class BillServiceBillingRulesTest {
         BillAPIController apiController = new BillAPIController();
         ReflectionTestUtils.setField(apiController, "billService", controllerBillService);
         ReflectionTestUtils.setField(apiController, "paymentService", controllerPaymentService);
-        when(controllerPaymentService.confirmCashPayment(601L, "admin"))
-                .thenThrow(new IllegalStateException("Hóa đơn đã được thanh toán"));
         assertThrows(IllegalStateException.class, () -> apiController.markBillAsPaid(601L));
         assertEquals(HttpStatus.CONFLICT,
                 apiController.handleBillStateConflict(new IllegalStateException("Hóa đơn đã được thanh toán")).getStatusCode());

@@ -48,8 +48,12 @@ class BillServiceTest {
         apartment.setStatus(ApartmentStatus.VACANT);
         apartment.setBillIds(new HashSet<>());
         apartment.setResidentIds(new HashSet<>());
-        BillDTO request = new BillDTO("A-7", BillType.FIXED_COST,
-                "Phí quản lý", 100_000.0, LocalDate.now().plusDays(10));
+        BillDTO request = new BillDTO();
+        request.setApartmentNumber("A-7");
+        request.setBillType(BillType.FIXED_COST);
+        request.setDescription("Phí quản lý");
+        request.setAmount(100_000.0);
+        request.setDueDate(LocalDate.now().plusDays(10));
 
         when(apartmentService.lockApartmentByNumber("A-7")).thenReturn(apartment);
         when(apartmentRepository.findByApartmentNumber("A-7")).thenReturn(apartment);

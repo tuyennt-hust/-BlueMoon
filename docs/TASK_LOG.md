@@ -11,6 +11,9 @@
 - Backend main compile 141 source files PASS. `mvn -Dtest=BillServiceBillingRulesTest,PaymentServiceTest test` dừng ở `testCompile`: javac không resolve package trong `target/classes`; test chưa chạy. `mvn clean` không xóa được `Backend/target`. Máy chưa cấu hình `TEST_DB_URL`, `TEST_DB_USERNAME`, `TEST_DB_PASSWORD`, `APP_JWT_SECRET`, nên MySQL integration chưa chạy.
 - Frontend gần nhất 7 suites / 36 tests PASS; build PASS với ESLint warning có sẵn. GitHub Actions chưa đọc được từ môi trường hiện tại. Bốn regression và nghiệm thu cuối cần CI/MySQL xác nhận.
 - API contract payment update được ghi ở trạng thái DRAFT, chờ TV3/TV5 review; chưa có xác nhận trực tiếp từ TV3 trong phiên này.
+- Re-run sau khi đồng bộ main: test-compile trước đó vấp hai test fixture gọi constructor `BillDTO` cũ (5 tham số), trong khi DTO hiện chỉ có constructor mặc định và setters. Đã cập nhật fixture ở `BillServiceTest` và `ApartmentRenumberConcurrencyIntegrationTests`; không bỏ test hay đổi expected.
+- `BillServiceBillingRulesTest` và `PaymentServiceTest`: 44/44 PASS sau khi bỏ lần stub Mockito trùng trong `confirmPaymentAndMarkPaidRejectSecondSettlementWith409`. Nguyên nhân lần chạy trước: lần stub thứ hai gọi lại mock đã được cấu hình `thenThrow`, làm lỗi bật ra ngay khi arrange test. Test-compile biên dịch 20 test source thành công.
+- F01/F02 chưa chạy local vì chưa có biến `TEST_DB_*` và `APP_JWT_SECRET`; MySQL integration và GitHub Actions trên commit mới sẽ được xác minh sau khi push. Không dùng `bluemoon_db`, không chạy giao dịch SePay thật.
 
 Giai đoạn hoàn thiện các luồng nghiệp vụ chính. Baseline chạy local ngày 04/12/2026 tại `cc5b9e3` và được ghi trong [báo cáo INT-02B](BASELINE_TEST_REPORT.md). Các ca kiểm thử còn lại được theo dõi theo [kế hoạch kiểm thử](TEST_PLAN.md). [API contract](API_CONTRACT.md) và [ERD](ERD.md) còn DRAFT, chờ các thành viên phụ trách duyệt.
 
