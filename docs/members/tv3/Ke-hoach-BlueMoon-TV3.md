@@ -176,7 +176,13 @@ Trang `/admin/bill` (route cũ, không sửa `routes.js`/`App.js` của TV5) chi
 
 Quyết định khác với bản nháp `TASK_SPEC.md`: lô định kỳ chỉ có `FIXED_COST`/`SERVICE_COST` vì `BillType` và `AdminBillController.issueBatch` chỉ nhận hai loại này (bản nháp liệt kê `MANAGEMENT_FEE`, `PARKING`… không tồn tại trong enum); giữ tên prop `onIssued` và chỉ làm mới bảng khi `created > 0`; danh sách căn bỏ mục trùng trước khi gửi; đóng đợt cần xác nhận, mở lại gọi ngay vì Backend tự chặn bằng `409`.
 
-**Chờ TV4/TV5 quyết định:**
-1. Route đích thông báo hóa đơn: `BillService` dùng `/bills/{id}/payment` và `/user/apartment-detail`, nhưng `notificationDestination` trong `NavbarLinksAdmin.js` chỉ điều hướng tới path có trong `routes.js` (`/user/payment`, `/user/profile`…), nên bấm thông báo hóa đơn chỉ đánh dấu đã đọc. Phương án A (đề xuất): đổi link sang `/user/payment?billId={id}` và `/user/payment`. Phương án B: TV4/TV5 khai báo route/alias cho hai path cũ. TV3 không tự đổi hằng số khi chưa chốt.
-2. Giữ 3 tab trong `/admin/bill` hay tách mục menu riêng trong `routes.js`.
-3. `docs/API_CONTRACT.md` chưa có dòng cho `fee-types`, `fee-campaigns`, `pending-initial-fees`, `bills/batch`; cần TV5 bổ sung consumer theo bảng trên.
+**Quyết định TV5 đã duyệt (10/12) và việc TV3 đã làm (TV3-FINAL):**
+1. **D01 — Link thông báo hóa đơn:**
+   - `BillService.BILL_PAYMENT_NOTIFICATION_ROUTE_TEMPLATE` đổi thành `/user/payment?billId=%d`, áp dụng cho thông báo phát hành, nhắc hạn và xác nhận thanh toán.
+   - Bỏ `APARTMENT_DETAIL_NOTIFICATION_ROUTE`; thông báo xác nhận thanh toán cũng trỏ về đúng hóa đơn.
+   - Thông báo thủ công của admin vẫn có `linkAPI = null`.
+   - Quyền sở hữu và trạng thái `PAID`/`CANCELLED` do `PaymentService.createCheckout` kiểm tra.
+   - Thông báo cũ trong DB không bị sửa: bấm vào vẫn chỉ đánh dấu đã đọc, như trước.
+   - **Còn chờ TV4:** đọc `billId` trên `/user/payment` và hiển thị đúng hóa đơn. Tùy chọn cho TV5: alias link cũ trong `notificationDestination`.
+2. **D02 — Vị trí màn hình:** giữ 3 tab trong `/admin/bill`, không tách menu; TV5 tối ưu điều hướng ở giai đoạn UI/UX.
+3. **D03 — API contract:** đã bổ sung mục `D03` trong [API contract](../../API_CONTRACT.md) theo implementation thực tế, chờ TV5 review khi nghiệm thu. Mục này ghi một điểm TV5 cần xem: lỗi định dạng `YearMonth`, `LocalDate` hoặc enum bị `GlobalExceptionHandler` chuyển thành `500`.

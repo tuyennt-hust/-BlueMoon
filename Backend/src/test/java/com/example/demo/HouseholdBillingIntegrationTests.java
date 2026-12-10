@@ -637,7 +637,7 @@ class HouseholdBillingIntegrationTests {
         billing.sendPaymentReminders();
 
         assertThat(notifications.findByResident_IdOrderByCreatedAtDescIdDesc(originalHead.getId()))
-                .anyMatch(n -> ("/bills/" + snapshotBill.getId() + "/payment").equals(n.getLinkAPI()));
+                .anyMatch(n -> ("/user/payment?billId=" + snapshotBill.getId()).equals(n.getLinkAPI()));
         assertThat(notifications.findByResident_IdOrderByCreatedAtDescIdDesc(newHead.getId())).isEmpty();
     }
 
@@ -822,14 +822,14 @@ class HouseholdBillingIntegrationTests {
                 .map(n -> n.getLinkAPI())
                 .toList();
         assertThat(sentLinks).contains(
-                "/bills/" + dueToday.getId() + "/payment",
-                "/bills/" + dueDayFive.getId() + "/payment");
+                "/user/payment?billId=" + dueToday.getId(),
+                "/user/payment?billId=" + dueDayFive.getId());
         assertThat(sentLinks).doesNotContain(
-                "/bills/" + overdue.getId() + "/payment",
-                "/bills/" + dueDaySix.getId() + "/payment",
-                "/bills/" + paidInWindow.getId() + "/payment",
-                "/bills/" + cancelledInWindow.getId() + "/payment",
-                "/bills/" + missingSnapshotInWindow.getId() + "/payment");
+                "/user/payment?billId=" + overdue.getId(),
+                "/user/payment?billId=" + dueDaySix.getId(),
+                "/user/payment?billId=" + paidInWindow.getId(),
+                "/user/payment?billId=" + cancelledInWindow.getId(),
+                "/user/payment?billId=" + missingSnapshotInWindow.getId());
         assertThat(notifications.findByResident_IdOrderByCreatedAtDescIdDesc(replacementHead.getId())).isEmpty();
     }
 
