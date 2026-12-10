@@ -1,13 +1,22 @@
 import { ChakraProvider } from '@chakra-ui/react';
 import '@testing-library/jest-dom';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { MemoryRouter } from 'react-router-dom';
 import axios from 'axios';
 import Settings from './index';
 
 jest.mock('axios');
-jest.mock('./ColumnsTable', () => () => null);
+jest.mock('./ColumnsTable', () => ({ tableData }) => tableData.map((bill) => bill.id).join(','));
 
 describe('payment history', () => {
+  const renderPaymentPage = (initialEntry = '/user/payment') => render(
+    <ChakraProvider>
+      <MemoryRouter initialEntries={[initialEntry]}>
+        <Settings />
+      </MemoryRouter>
+    </ChakraProvider>,
+  );
+
   beforeEach(() => {
     localStorage.setItem('token', 'test-token');
     axios.get.mockImplementation((url) => {
@@ -27,7 +36,7 @@ describe('payment history', () => {
   });
 
   it('loads history, applies date filters and advances pages', async () => {
-    render(<ChakraProvider><Settings /></ChakraProvider>);
+    renderPaymentPage();
 
     expect(await screen.findByText('RF007')).toBeInTheDocument();
     expect(screen.getByText('#7')).toBeInTheDocument();
@@ -46,13 +55,110 @@ describe('payment history', () => {
   });
 
   it('rejects a reversed date range without requesting history', async () => {
-    render(<ChakraProvider><Settings /></ChakraProvider>);
+    renderPaymentPage();
     await screen.findByText('RF007');
     axios.get.mockClear();
     fireEvent.change(screen.getByLabelText('Từ ngày giao dịch'), { target: { value: '2026-12-31' } });
     fireEvent.change(screen.getByLabelText('Đến ngày giao dịch'), { target: { value: '2026-12-01' } });
 
     expect(await screen.findByText('Ngày bắt đầu phải trước hoặc bằng ngày kết thúc.')).toBeInTheDocument();
+    expect(axios.get).not.toHaveBeenCalledWith(expect.stringContaining('/api/payments/history'), expect.anything());
+  });
+
+  it('loads and displays only the bill selected by the notification query parameter', async () => {
+    axios.get.mockImplementation((url) => {
+      if (url.includes('/api/user/home')) {
+        return Promise.resolve({ data: { resident: { apartmentNumbers: ['A-101', 'A-102'] } } });
+      }
+      if (url.includes('apartmentNumber=A-101')) {
+        return Promise.resolve({ data: { bills: [{ id: 20, status: 'UNPAID' }] } });
+      }
+      if (url.includes('apartmentNumber=A-102')) {
+        return Promise.resolve({ data: { bills: [{ id: 21, status: 'UNPAID' }] } });
+      }
+      if (url.includes('/api/payments/history')) {
+        return Promise.resolve({ data: { content: [], totalPages: 0 } });
+      }
+      return Promise.resolve({ data: {} });
+    });
+
+    renderPaymentPage('/user/payment?billId=21');
+
+    expect(await screen.findByText('21')).toBeInTheDocument();
+    expect(screen.queryByText('20')).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ['PAID', 'Hóa đơn này đã được thanh toán.'],
+    ['CANCELLED', 'Hóa đơn này đã bị hủy và không thể thanh toán.'],
+  ])('shows the correct notice for a %s bill', async (status, notice) => {
+    axios.get.mockImplementation((url) => {
+      if (url.includes('/api/user/home')) {
+        return Promise.resolve({ data: { resident: { apartmentNumbers: ['A-101'] } } });
+      }
+      if (url.includes('/api/user/apartment-detail')) {
+        return Promise.resolve({ data: { bills: [{ id: 21, status }] } });
+      }
+      if (url.includes('/api/payments/history')) {
+        return Promise.resolve({ data: { content: [], totalPages: 0 } });
+      }
+      return Promise.resolve({ data: {} });
+    });
+
+    renderPaymentPage('/user/payment?billId=21');
+
+    expect(await screen.findByText(notice)).toBeInTheDocument();
+    expect(screen.getByText('21')).toBeInTheDocument();
+  });
+
+  it('reports a bill that is missing or outside the resident access scope', async () => {
+    axios.get.mockImplementation((url) => {
+      if (url.includes('/api/user/home')) {
+        return Promise.resolve({ data: { resident: { apartmentNumbers: ['A-101'] } } });
+      }
+      if (url.includes('/api/user/apartment-detail')) {
+        return Promise.resolve({ data: { bills: [] } });
+      }
+      if (url.includes('/api/payments/history')) {
+        return Promise.resolve({ data: { content: [], totalPages: 0 } });
+      }
+      return Promise.resolve({ data: {} });
+    });
+
+    renderPaymentPage('/user/payment?billId=99');
+
+    expect(await screen.findByText('Không tìm thấy hóa đơn này hoặc bạn không có quyền truy cập.')).toBeInTheDocument();
+  });
+
+  it('loads a matching restricted legacy bill without requesting payment history', async () => {
+    axios.get.mockImplementation((url) => {
+      if (url.includes('/api/user/home')) return Promise.reject({ response: { status: 403 } });
+      if (url.includes('/api/user/legacy-bills')) {
+        return Promise.resolve({ data: [{ id: 99, status: 'UNPAID', apartmentNumber: 'A-101' }] });
+      }
+      return Promise.resolve({ data: {} });
+    });
+
+    renderPaymentPage('/user/payment?billId=99');
+
+    expect(await screen.findByText('99')).toBeInTheDocument();
+    expect(axios.get).toHaveBeenCalledWith(
+      expect.stringContaining('/api/user/legacy-bills'),
+      expect.objectContaining({ headers: { Authorization: 'Bearer test-token' } }),
+    );
+    expect(axios.get).not.toHaveBeenCalledWith(expect.stringContaining('/api/payments/history'), expect.anything());
+  });
+
+  it('reports denied access when the restricted-bill endpoint rejects the account', async () => {
+    axios.get.mockImplementation((url) => {
+      if (url.includes('/api/user/home')) return Promise.reject({ response: { status: 403 } });
+      if (url.includes('/api/user/legacy-bills')) return Promise.reject({ response: { status: 403 } });
+      return Promise.resolve({ data: {} });
+    });
+
+    renderPaymentPage('/user/payment?billId=99');
+
+    expect(await screen.findByText('Bạn không có quyền truy cập hóa đơn này.')).toBeInTheDocument();
     expect(axios.get).not.toHaveBeenCalledWith(expect.stringContaining('/api/payments/history'), expect.anything());
   });
 });

@@ -124,6 +124,11 @@ import {
                   icon = MdCheckCircle;
                   iconColor = 'green.500';
                   break;
+                case 'CANCELLED':
+                  statusText = 'Cancelled';
+                  icon = MdCancel;
+                  iconColor = 'gray.500';
+                  break;
                 case 'OVERDUE':
                   statusText = 'Overdue';
                   icon = MdCancel;
@@ -207,7 +212,7 @@ import {
         ),
         cell: (info) => {
           const row = info.row.original;
-          const isDisabled = row.status === 'PAID';
+          const isDisabled = row.status === 'PAID' || row.status === 'CANCELLED';
           return (
             <Button
               colorScheme="green"
