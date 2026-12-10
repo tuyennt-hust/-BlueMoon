@@ -7,6 +7,8 @@ import com.example.demo.entity.HouseholdMember;
 import com.example.demo.entity.HouseholdRepresentativeHistory;
 import com.example.demo.entity.Resident;
 import com.example.demo.enums.HouseholdRole;
+import com.example.demo.enums.InitialFeeStatus;
+import com.example.demo.enums.ApartmentStatus;
 import com.example.demo.enums.PresenceStatus;
 import com.example.demo.enums.ResidenceType;
 import com.example.demo.repository.ApartmentRepository;
@@ -20,15 +22,19 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InOrder;
-import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.test.util.ReflectionTestUtils;
 
+import java.time.Clock;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.time.ZoneId;
+import java.util.TimeZone;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -50,10 +56,13 @@ class HouseholdServiceTest {
     @Mock private HouseholdRepresentativeHistoryRepository representativeHistoryRepository;
     @Mock private EntityManager entityManager;
 
-    @InjectMocks private HouseholdService householdService;
+    private HouseholdService householdService;
 
     @BeforeEach
     void injectEntityManager() {
+        householdService = new HouseholdService(apartmentRepository, residentRepository, householdRepository,
+                householdMemberRepository, representativeHistoryRepository,
+                Clock.system(ZoneId.of("Asia/Ho_Chi_Minh")));
         ReflectionTestUtils.setField(householdService, "entityManager", entityManager);
     }
 
@@ -84,6 +93,130 @@ class HouseholdServiceTest {
         verify(representativeHistoryRepository).save(history.capture());
         assertEquals(headResident, history.getValue().getResident());
         assertEquals(startDate.atStartOfDay(), history.getValue().getEffectiveFrom());
+
+        var savedHouseholdCaptor = org.mockito.ArgumentCaptor.forClass(Household.class);
+        verify(householdRepository).save(savedHouseholdCaptor.capture());
+        assertEquals(InitialFeeStatus.PENDING, savedHouseholdCaptor.getValue().getInitialFeeStatus());
+    }
+
+    @Test
+    void createHouseholdDuringContinuousApartmentOccupancyStillWaitsForFeeVerification() {
+        LocalDate startDate = LocalDate.now().plusDays(10);
+        Apartment apartment = apartment(7L);
+        Resident headResident = resident(12L);
+
+        when(apartmentRepository.findById(7L)).thenReturn(Optional.of(apartment));
+        when(residentRepository.findById(12L)).thenReturn(Optional.of(headResident));
+        when(householdRepository.countOverlappingHouseholds(7L, startDate, null)).thenReturn(0L);
+        when(householdMemberRepository.countOverlappingMemberships(12L, startDate, null)).thenReturn(0L);
+        when(householdRepository.save(any(Household.class))).thenAnswer(invocation -> invocation.getArgument(0));
+        when(householdMemberRepository.save(any(HouseholdMember.class)))
+                .thenAnswer(invocation -> invocation.getArgument(0));
+        when(representativeHistoryRepository.save(any(HouseholdRepresentativeHistory.class)))
+                .thenAnswer(invocation -> invocation.getArgument(0));
+
+        Household created = householdService.createHouseholdWithHead(
+                7L, 12L, startDate, ResidenceType.THUONGTRU, null);
+
+        assertEquals(InitialFeeStatus.PENDING, created.getInitialFeeStatus());
+    }
+
+    @Test
+    void synchronizingApartmentStatusesLeavesLegacyNullOccupancyForReconciliation() {
+        LocalDate effectiveDate = LocalDate.of(2026, 12, 8);
+        Apartment apartment = apartment(7L);
+        apartment.setStatus(ApartmentStatus.RENT);
+        Household legacyHousehold = household(30L, apartment, effectiveDate.minusDays(5));
+        legacyHousehold.setOccupancyType(null);
+
+        when(apartmentRepository.findAll()).thenReturn(List.of(apartment));
+        when(householdRepository.findHouseholdOnDate(7L, effectiveDate))
+                .thenReturn(Optional.of(legacyHousehold));
+
+        householdService.synchronizeApartmentStatuses(effectiveDate);
+
+        assertEquals(ApartmentStatus.RENT, apartment.getStatus());
+        verify(apartmentRepository, never()).save(any(Apartment.class));
+    }
+
+    @Test
+    void synchronizingApartmentStatusesPreservesStatusWhenApartmentSideHasLegacyResidentLink() {
+        LocalDate effectiveDate = LocalDate.of(2026, 12, 8);
+        Apartment apartment = apartment(7L);
+        apartment.setStatus(ApartmentStatus.OCCUPIED);
+        apartment.setResidentIds(Set.of(12L));
+        when(apartmentRepository.findAll()).thenReturn(List.of(apartment));
+        when(householdRepository.findHouseholdOnDate(7L, effectiveDate)).thenReturn(Optional.empty());
+
+        householdService.synchronizeApartmentStatuses(effectiveDate);
+
+        assertEquals(ApartmentStatus.OCCUPIED, apartment.getStatus());
+        verify(apartmentRepository, never()).save(any(Apartment.class));
+    }
+
+    @Test
+    void synchronizingApartmentStatusesPreservesStatusWhenResidentSideHasLegacyLink() {
+        LocalDate effectiveDate = LocalDate.of(2026, 12, 8);
+        Apartment apartment = apartment(7L);
+        apartment.setStatus(ApartmentStatus.RENT);
+        when(apartmentRepository.findAll()).thenReturn(List.of(apartment));
+        when(householdRepository.findHouseholdOnDate(7L, effectiveDate)).thenReturn(Optional.empty());
+        when(residentRepository.findByApartmentNumber("A-7")).thenReturn(List.of(resident(12L)));
+
+        householdService.synchronizeApartmentStatuses(effectiveDate);
+
+        assertEquals(ApartmentStatus.RENT, apartment.getStatus());
+        verify(apartmentRepository, never()).save(any(Apartment.class));
+    }
+
+    @Test
+    void creatingHouseholdAtProjectMidnightUsesProjectClockInsteadOfJvmDate() {
+        Instant instantAt0005Vietnam = Instant.parse("2026-12-08T17:05:00Z");
+        Clock projectClock = Clock.fixed(instantAt0005Vietnam, ZoneId.of("Asia/Ho_Chi_Minh"));
+        householdService = new HouseholdService(apartmentRepository, residentRepository, householdRepository,
+                householdMemberRepository, representativeHistoryRepository, projectClock);
+        ReflectionTestUtils.setField(householdService, "entityManager", entityManager);
+
+        LocalDate effectiveToday = LocalDate.of(2026, 12, 9);
+        Apartment apartment = apartment(7L);
+        Resident headResident = resident(12L);
+        when(apartmentRepository.findById(7L)).thenReturn(Optional.of(apartment));
+        when(residentRepository.findById(12L)).thenReturn(Optional.of(headResident));
+        when(householdRepository.countOverlappingHouseholds(7L, effectiveToday, null)).thenReturn(0L);
+        when(householdMemberRepository.countOverlappingMemberships(12L, effectiveToday, null)).thenReturn(0L);
+        when(householdRepository.save(any(Household.class))).thenAnswer(invocation -> invocation.getArgument(0));
+        when(householdMemberRepository.save(any(HouseholdMember.class)))
+                .thenAnswer(invocation -> invocation.getArgument(0));
+        when(representativeHistoryRepository.save(any(HouseholdRepresentativeHistory.class)))
+                .thenAnswer(invocation -> invocation.getArgument(0));
+
+        householdService.createHouseholdWithHead(
+                7L, 12L, effectiveToday, ResidenceType.THUONGTRU, null);
+
+        assertEquals(ApartmentStatus.OCCUPIED, apartment.getStatus());
+    }
+
+    @Test
+    void synchronizingApartmentStatusesUsesCurrentHouseholdOrMarksApartmentVacant() {
+        LocalDate effectiveDate = LocalDate.of(2026, 12, 8);
+        Apartment rentalApartment = apartment(7L);
+        rentalApartment.setStatus(ApartmentStatus.VACANT);
+        Household rentalHousehold = household(30L, rentalApartment, effectiveDate.minusDays(5));
+        rentalHousehold.setOccupancyType(com.example.demo.enums.HouseholdOccupancyType.RENTAL);
+
+        Apartment emptyApartment = apartment(8L);
+        emptyApartment.setStatus(ApartmentStatus.OCCUPIED);
+        when(apartmentRepository.findAll()).thenReturn(List.of(rentalApartment, emptyApartment));
+        when(householdRepository.findHouseholdOnDate(7L, effectiveDate))
+                .thenReturn(Optional.of(rentalHousehold));
+        when(householdRepository.findHouseholdOnDate(8L, effectiveDate)).thenReturn(Optional.empty());
+
+        householdService.synchronizeApartmentStatuses(effectiveDate);
+
+        assertEquals(ApartmentStatus.RENT, rentalApartment.getStatus());
+        assertEquals(ApartmentStatus.VACANT, emptyApartment.getStatus());
+        verify(apartmentRepository).save(rentalApartment);
+        verify(apartmentRepository).save(emptyApartment);
     }
 
     @Test
@@ -209,6 +342,42 @@ class HouseholdServiceTest {
     }
 
     @Test
+    void cancellingFutureResidenceAt0005VietnamUsesProjectDateWhenJvmIsUtc() {
+        TimeZone previousJvmTimeZone = TimeZone.getDefault();
+        TimeZone.setDefault(TimeZone.getTimeZone("UTC"));
+        try {
+            Instant instantAt0005Vietnam = Instant.parse("2026-12-08T17:05:00Z");
+            Clock projectClock = Clock.fixed(instantAt0005Vietnam, ZoneId.of("Asia/Ho_Chi_Minh"));
+            householdService = new HouseholdService(apartmentRepository, residentRepository, householdRepository,
+                    householdMemberRepository, representativeHistoryRepository, projectClock);
+            ReflectionTestUtils.setField(householdService, "entityManager", entityManager);
+
+            LocalDate projectToday = LocalDate.of(2026, 12, 9);
+            LocalDate scheduledStart = projectToday.plusDays(10);
+            Apartment destinationApartment = apartment(8L);
+            Household futureHousehold = household(30L, destinationApartment, scheduledStart);
+            Resident resident = resident(12L);
+            HouseholdMember futureStay = member(41L, futureHousehold, resident, HouseholdRole.HEAD,
+                    scheduledStart, null);
+
+            when(householdMemberRepository.findByIdWithDetails(41L)).thenReturn(Optional.of(futureStay));
+            when(apartmentRepository.findById(8L)).thenReturn(Optional.of(destinationApartment));
+            when(householdRepository.findByIdForUpdate(30L)).thenReturn(Optional.of(futureHousehold));
+            when(residentRepository.findById(12L)).thenReturn(Optional.of(resident));
+            when(householdMemberRepository.findByIdWithDetailsForUpdate(41L)).thenReturn(Optional.of(futureStay));
+            when(householdMemberRepository.existsByPreviousMembershipId(41L)).thenReturn(false);
+            when(householdMemberRepository.findByHouseholdIdOrderByStartDateAsc(30L)).thenReturn(List.of());
+
+            householdService.cancelFutureMembership(41L);
+
+            verify(householdMemberRepository).delete(futureStay);
+            verify(householdRepository).delete(futureHousehold);
+        } finally {
+            TimeZone.setDefault(previousJvmTimeZone);
+        }
+    }
+
+    @Test
     void cancellingTransferFailsBeforeRestoringSourceHouseholdWhenNextHouseholdOverlaps() {
         LocalDate startDate = LocalDate.now().plusDays(10);
         LocalDate previousEndDate = startDate.minusDays(1);
@@ -274,6 +443,7 @@ class HouseholdServiceTest {
     private static Apartment apartment(Long id) {
         Apartment apartment = new Apartment();
         apartment.setId(id);
+        apartment.setApartmentNumber("A-" + id);
         return apartment;
     }
 

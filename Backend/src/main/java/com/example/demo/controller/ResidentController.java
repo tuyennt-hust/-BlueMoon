@@ -1,9 +1,7 @@
 package com.example.demo.controller;
 
-import com.example.demo.entity.Apartment;
 import com.example.demo.entity.Resident;
 import com.example.demo.entity.User;
-import com.example.demo.enums.ApartmentStatus;
 import com.example.demo.enums.ApartmentType;
 import com.example.demo.enums.ResidentStatus;
 import com.example.demo.repository.ResidentRepository;
@@ -41,10 +39,7 @@ public class ResidentController {
         for (Resident resident : residents) {
             for (String apartmentNumber : resident.getApartmentNumbers()) {
                 if (apartmentNumber != null && !apartmentNumber.isEmpty()) {
-                    Apartment apartment = apartmentService.getApartmentByNumber(apartmentNumber);
-                    apartment.getResidentIds().add(resident.getId());
-                    apartment.setStatus(ApartmentStatus.OCCUPIED);
-                    apartmentService.save(apartment);
+                    apartmentService.updateResident(java.util.Set.of(apartmentNumber), resident);
                 }
             }
         }

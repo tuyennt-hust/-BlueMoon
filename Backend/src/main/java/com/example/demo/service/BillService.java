@@ -54,6 +54,8 @@ public class BillService {
     @Autowired
     private ApartmentFeeUnitService apartmentFeeUnitService;
     @Autowired(required = false)
+    private ApartmentService apartmentService;
+    @Autowired(required = false)
     private BillTransactionLookup billTransactionLookup;
 
     public List<Bill> getAllBills() {
@@ -232,6 +234,9 @@ public class BillService {
 
     private boolean issueBill(BillDTO billDTO, boolean requireHouseholdSnapshot) {
         validateWholeVndAmount(billDTO.getAmount());
+        if (apartmentService != null) {
+            apartmentService.lockApartmentByNumber(billDTO.getApartmentNumber());
+        }
         Bill bill = new Bill();
         bill.setApartmentNumber(billDTO.getApartmentNumber());
         bill.setAmount(billDTO.getAmount());
@@ -377,6 +382,9 @@ public class BillService {
 
     @Transactional
     public void saveApartmentBill(Apartment apartment, String message, Long fee) {
+        if (apartmentService != null) {
+            apartment = apartmentService.lockApartmentByNumber(apartment.getApartmentNumber());
+        }
         // Existing resident-import callers pass these two labels, not a fee code or period.
         String number = apartment.getApartmentNumber();
         boolean management = message.equals("phí quản lý căn hộ" + number);

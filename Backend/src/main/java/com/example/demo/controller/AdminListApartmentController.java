@@ -5,6 +5,7 @@ import com.example.demo.entity.Apartment;
 import com.example.demo.entity.Resident;
 import com.example.demo.service.ApartmentService;
 import com.example.demo.service.ResidentService;
+import jakarta.validation.Valid;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -33,7 +34,7 @@ public class AdminListApartmentController {
 
     // API thêm căn hộ mới
     @PostMapping("/add-apartment")
-    public ResponseEntity<String> addApartment(@RequestBody ApartmentDTO apartmentDTO) {
+    public ResponseEntity<String> addApartment(@Valid @RequestBody ApartmentDTO apartmentDTO) {
         apartmentService.saveApartment(apartmentDTO);
         return ResponseEntity.status(HttpStatus.CREATED).body("Apartment created successfully");
     }
@@ -58,23 +59,28 @@ public class AdminListApartmentController {
     }
     
     @PostMapping("/edit-apartment")
-    public ResponseEntity<String> updateApartment(@RequestBody Apartment apartment) {
-        ApartmentDTO apartmentDTO = new ApartmentDTO();
-
-        apartmentDTO.setApartmentNumber(apartment.getApartmentNumber());
-        apartmentDTO.setRoomNumber(apartment.getRoomNumber());
-        apartmentDTO.setArea(apartment.getArea());
-        apartmentDTO.setFloor(apartment.getFloor());
-        apartmentDTO.setStatus(apartment.getStatus());
-        apartmentDTO.setType(apartment.getType());
-
-        apartmentService.updateApartment(apartmentDTO);
-        return ResponseEntity.ok("Apartment updated successfully");
+    public ResponseEntity<String> updateApartment(@Valid @RequestBody ApartmentDTO apartmentDTO) {
+        if (apartmentDTO.getId() == null) {
+            return ResponseEntity.badRequest().body("Apartment ID is required");
+        }
+        if (apartmentService.getApartmentById(apartmentDTO.getId()).isEmpty()) {
+            return ResponseEntity.status(HttpStatus.NOT_FOUND).body("Apartment not found");
+        }
+        try {
+            apartmentService.updateApartment(apartmentDTO);
+            return ResponseEntity.ok("Apartment updated successfully");
+        } catch (IllegalStateException exception) {
+            return ResponseEntity.status(HttpStatus.CONFLICT).body(exception.getMessage());
+        }
     }
 
     @DeleteMapping("/delete/{id}")
     public ResponseEntity<Void> deleteApartment(@PathVariable Long id) {
-        apartmentService.deleteApartment(id);
-        return ResponseEntity.noContent().build();
+        try {
+            apartmentService.deleteApartment(id);
+            return ResponseEntity.noContent().build();
+        } catch (IllegalStateException exception) {
+            return ResponseEntity.status(HttpStatus.CONFLICT).build();
+        }
     }
 }

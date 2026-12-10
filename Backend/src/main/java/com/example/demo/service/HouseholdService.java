@@ -7,6 +7,9 @@ import com.example.demo.entity.HouseholdHeadChangeRequest;
 import com.example.demo.entity.HouseholdRepresentativeHistory;
 import com.example.demo.entity.Resident;
 import com.example.demo.enums.HouseholdRole;
+import com.example.demo.enums.HouseholdOccupancyType;
+import com.example.demo.enums.InitialFeeStatus;
+import com.example.demo.enums.ApartmentStatus;
 import com.example.demo.enums.PresenceStatus;
 import com.example.demo.enums.ResidenceType;
 import com.example.demo.repository.ApartmentRepository;
@@ -21,7 +24,10 @@ import jakarta.persistence.PersistenceContext;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
+import java.time.Clock;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.temporal.ChronoUnit;
@@ -29,11 +35,14 @@ import java.util.List;
 
 @Service
 public class HouseholdService {
+    private static final Logger log = LoggerFactory.getLogger(HouseholdService.class);
+
     private final ApartmentRepository apartmentRepository;
     private final ResidentRepository residentRepository;
     private final HouseholdRepository householdRepository;
     private final HouseholdMemberRepository householdMemberRepository;
     private final HouseholdRepresentativeHistoryRepository representativeHistoryRepository;
+    private final Clock projectClock;
 
     @PersistenceContext
     private EntityManager entityManager;
@@ -42,12 +51,14 @@ public class HouseholdService {
                             ResidentRepository residentRepository,
                             HouseholdRepository householdRepository,
                             HouseholdMemberRepository householdMemberRepository,
-                            HouseholdRepresentativeHistoryRepository representativeHistoryRepository) {
+                            HouseholdRepresentativeHistoryRepository representativeHistoryRepository,
+                            Clock projectClock) {
         this.apartmentRepository = apartmentRepository;
         this.residentRepository = residentRepository;
         this.householdRepository = householdRepository;
         this.householdMemberRepository = householdMemberRepository;
         this.representativeHistoryRepository = representativeHistoryRepository;
+        this.projectClock = projectClock;
     }
 
     @Transactional(readOnly = true)
@@ -104,9 +115,20 @@ public class HouseholdService {
                                              LocalDate startDate,
                                              ResidenceType residenceType,
                                              Long previousMembershipId) {
+        return createHouseholdWithHead(apartmentId, headResidentId, startDate, residenceType,
+                previousMembershipId, HouseholdOccupancyType.OWNER_OCCUPIED);
+    }
+
+    @Transactional(isolation = Isolation.READ_COMMITTED)
+    public Household createHouseholdWithHead(Long apartmentId,
+                                             Long headResidentId,
+                                             LocalDate startDate,
+                                             ResidenceType residenceType,
+                                             Long previousMembershipId,
+                                             HouseholdOccupancyType occupancyType) {
         validateDateRange(startDate, null);
-        if (residenceType == null) {
-            throw new IllegalArgumentException("Loại cư trú không được để trống");
+        if (residenceType == null || occupancyType == null) {
+            throw new IllegalArgumentException("Loại cư trú và hình thức ở không được để trống");
         }
 
         Apartment apartment = apartmentRepository.findById(apartmentId)
@@ -122,6 +144,7 @@ public class HouseholdService {
         if (householdRepository.countOverlappingHouseholds(apartmentId, startDate, null) > 0) {
             throw new IllegalArgumentException("Căn hộ đã có hộ trong khoảng thời gian này");
         }
+
         if (householdMemberRepository.countOverlappingMemberships(headResidentId, startDate, null) > 0) {
             throw new IllegalArgumentException("Cư dân đã có lần cư trú chồng lấn với khoảng thời gian này");
         }
@@ -129,7 +152,16 @@ public class HouseholdService {
         Household household = new Household();
         household.setApartment(apartment);
         household.setStartDate(startDate);
+        household.setOccupancyType(occupancyType);
+        // A new household awaits the TV3 fee handler. Do not mark it completed
+        // before fees have been created or explicitly verified.
+        household.setInitialFeeStatus(InitialFeeStatus.PENDING);
         household = householdRepository.save(household);
+
+        if (!startDate.isAfter(LocalDate.now(projectClock))) {
+            apartment.setStatus(statusFor(occupancyType));
+            apartmentRepository.save(apartment);
+        }
 
         HouseholdMember head = new HouseholdMember();
         head.setHousehold(household);
@@ -199,7 +231,7 @@ public class HouseholdService {
 
         HouseholdMember member = householdMemberRepository.findByIdWithResident(householdMemberId)
                 .orElseThrow(() -> new EntityNotFoundException("Không tìm thấy thành viên hộ"));
-        LocalDate today = LocalDate.now();
+        LocalDate today = LocalDate.now(projectClock);
         if (member.getStartDate().isAfter(today) ||
                 (member.getEndDate() != null && member.getEndDate().isBefore(today))) {
             throw new IllegalArgumentException("Chỉ cập nhật trạng thái của lần cư trú hiện hành");
@@ -225,7 +257,7 @@ public class HouseholdService {
                 .orElseThrow(() -> new EntityNotFoundException("Không tìm thấy thành viên hộ"));
         validateDateRange(member.getStartDate(), endDate);
 
-        LocalDate today = LocalDate.now();
+        LocalDate today = LocalDate.now(projectClock);
         if (member.getStartDate().isAfter(today)) {
             throw new IllegalArgumentException("Lịch cư trú chưa có hiệu lực; hãy hủy lịch thay vì kết thúc cư trú");
         }
@@ -260,8 +292,73 @@ public class HouseholdService {
             household.setEndDate(endDate);
             householdRepository.save(household);
             closeRepresentativeHistory(household.getId(), endDate.plusDays(1).atStartOfDay());
+            if (endDate.isBefore(today)) {
+                updateApartmentStatusForDate(household.getApartment().getId(), today);
+            }
         }
         return member;
+    }
+
+    private ApartmentStatus statusFor(HouseholdOccupancyType occupancyType) {
+        if (occupancyType == null) {
+            return null;
+        }
+        return occupancyType == HouseholdOccupancyType.RENTAL
+                ? ApartmentStatus.RENT
+                : ApartmentStatus.OCCUPIED;
+    }
+
+    private void updateApartmentStatusForDate(Long apartmentId, LocalDate effectiveDate) {
+        Apartment apartment = apartmentRepository.findById(apartmentId)
+                .orElseThrow(() -> new EntityNotFoundException("Không tìm thấy căn hộ"));
+        Household activeHousehold = householdRepository.findHouseholdOnDate(apartmentId, effectiveDate)
+                .orElse(null);
+        synchronizeApartmentStatus(apartment, activeHousehold);
+    }
+
+    @Transactional(isolation = Isolation.READ_COMMITTED)
+    public void synchronizeApartmentStatuses(LocalDate effectiveDate) {
+        if (effectiveDate == null) {
+            throw new IllegalArgumentException("Ngày đồng bộ không được để trống");
+        }
+
+        for (Apartment apartment : apartmentRepository.findAll()) {
+            entityManager.lock(apartment, LockModeType.PESSIMISTIC_WRITE);
+            Household activeHousehold = householdRepository
+                    .findHouseholdOnDate(apartment.getId(), effectiveDate)
+                    .orElse(null);
+            synchronizeApartmentStatus(apartment, activeHousehold);
+        }
+    }
+
+    private boolean hasLegacyResidentLinks(Apartment apartment) {
+        if (apartment.getResidentIds() != null && !apartment.getResidentIds().isEmpty()) {
+            return true;
+        }
+        return !residentRepository.findByApartmentNumber(apartment.getApartmentNumber()).isEmpty();
+    }
+
+    private void synchronizeApartmentStatus(Apartment apartment, Household activeHousehold) {
+        if (activeHousehold == null && hasLegacyResidentLinks(apartment)) {
+            log.warn("Bỏ qua đồng bộ căn hộ {}: còn liên kết cư dân legacy, cần đối soát trước khi đặt VACANT",
+                    apartment.getId());
+            return;
+        }
+
+        ApartmentStatus expectedStatus = activeHousehold == null
+                ? ApartmentStatus.VACANT
+                : statusFor(activeHousehold.getOccupancyType());
+
+        if (expectedStatus == null) {
+            log.warn("Bỏ qua đồng bộ trạng thái căn hộ {} vì hộ {} chưa được đối soát occupancyType",
+                    apartment.getId(), activeHousehold.getId());
+            return;
+        }
+
+        if (apartment.getStatus() != expectedStatus) {
+            apartment.setStatus(expectedStatus);
+            apartmentRepository.save(apartment);
+        }
     }
 
     @Transactional(isolation = Isolation.READ_COMMITTED)
@@ -292,7 +389,7 @@ public class HouseholdService {
         member = householdMemberRepository.findByIdWithDetailsForUpdate(householdMemberId)
                 .orElseThrow(() -> new EntityNotFoundException("Không tìm thấy lịch thành viên hộ"));
         final Long cancelledMembershipId = member.getId();
-        LocalDate today = LocalDate.now();
+        LocalDate today = LocalDate.now(projectClock);
         if (!member.getStartDate().isAfter(today)) {
             throw new IllegalArgumentException("Chỉ có thể hủy lịch cư trú chưa tới ngày bắt đầu");
         }
@@ -370,7 +467,7 @@ public class HouseholdService {
     public void changeHeadAfterApproval(Long householdId,
                                         Long newHeadResidentId,
                                         HouseholdHeadChangeRequest request) {
-        LocalDateTime effectiveAt = LocalDateTime.now().truncatedTo(ChronoUnit.MICROS);
+        LocalDateTime effectiveAt = LocalDateTime.now(projectClock).truncatedTo(ChronoUnit.MICROS);
         LocalDate effectiveDate = effectiveAt.toLocalDate();
         Household household = householdRepository.findByIdForUpdate(householdId)
                 .orElseThrow(() -> new EntityNotFoundException("Không tìm thấy hộ gia đình"));
