@@ -170,7 +170,7 @@ public class PaymentService {
         transaction.setProvider(PaymentProvider.CASH);
         transaction.setAmount(Math.round(bill.getAmount()));
         transaction.setStatus(PaymentTransactionStatus.SUCCESS);
-        transaction.setReferenceCode(bill.getPaymentReferenceCode());
+        transaction.setReferenceCode(cashReferenceCode(bill));
         transaction.setTransactionTime(LocalDateTime.now());
         transaction.setCreatedAt(LocalDateTime.now());
         transaction.setRecordedBy(adminUsername);
@@ -251,7 +251,7 @@ public class PaymentService {
                 "collected", invoiceCollected,
                 "outstanding", invoiceOutstanding));
         result.put("undatedBills", Map.of(
-                "count", undatedBills.size(),
+                "count", (long) undatedBills.size(),
                 "receivable", undatedBills.stream().mapToLong(b -> Math.round(b.getAmount())).sum(),
                 "outstanding", undatedBills.stream().filter(b -> b.getStatus() == BillStatus.UNPAID)
                         .mapToLong(b -> Math.round(b.getAmount())).sum(),
@@ -286,6 +286,13 @@ public class PaymentService {
                 catch (Exception alsoInvalid) { throw new IllegalArgumentException("transactionDate không đúng định dạng SePay"); }
             }
         }
+    }
+
+    private String cashReferenceCode(Bill bill) {
+        String referenceCode = bill.getPaymentReferenceCode();
+        return referenceCode == null || referenceCode.isBlank()
+                ? "BILL-" + bill.getId()
+                : referenceCode;
     }
 
     private void requireCurrentResidentAccess(String username, Bill bill) {

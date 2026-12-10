@@ -281,6 +281,17 @@ class PaymentServiceTest {
     }
 
     @Test
+    void cashConfirmationUsesBillIdReferenceWhenLegacyBillHasNoReferenceCode() {
+        Bill bill = bill(12L, 42L, null, 250_000d, BillStatus.UNPAID, LocalDate.now());
+        when(billRepository.findByIdForUpdate(12L)).thenReturn(Optional.of(bill));
+
+        PaymentTransaction transaction = paymentService.confirmCashPayment(12L, "admin");
+
+        assertEquals("BILL-12", transaction.getReferenceCode());
+        assertEquals("admin", transaction.getRecordedBy());
+    }
+
+    @Test
     void statisticsKeepInvoiceReceivableSeparateFromTransactionCashflow() {
         Bill dueAndPaid = bill(1L, 42L, "RF001", 1_000d, BillStatus.PAID, LocalDate.of(2026, 12, 10));
         Bill dueUnpaid = bill(2L, 42L, "RF002", 500d, BillStatus.UNPAID, LocalDate.of(2026, 12, 20));
