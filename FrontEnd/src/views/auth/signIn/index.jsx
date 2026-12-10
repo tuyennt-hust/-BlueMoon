@@ -25,7 +25,6 @@ import React, { useState, useEffect } from "react";
 import { useToast } from "@chakra-ui/react";
 import { NavLink } from "react-router-dom";
 import { useNavigate } from "react-router-dom"; // Add this import
-import { jwtDecode } from "jwt-decode";
 import { WarningIcon } from "@chakra-ui/icons"; // Import icon from Chakra UI
 // Chakra imports
 import {
@@ -51,30 +50,7 @@ import illustration from "assets/img/auth/auth.png";
 import { FcGoogle } from "react-icons/fc";
 import { MdOutlineRemoveRedEye } from "react-icons/md";
 import { RiEyeCloseLine } from "react-icons/ri";
-
-// 🔹 Function to check if token is expired
-const isTokenExpired = (token) => {
-  try {
-    const payload = jwtDecode(token);
-    return typeof payload.exp !== "number" || payload.exp * 1000 <= Date.now();
-  } catch (e) {
-    return true; // Invalid token => consider as expired
-  }
-};
-
-const getValidTokenPayload = (token) => {
-  if (!token || isTokenExpired(token)) {
-    return null;
-  }
-  try {
-    const payload = jwtDecode(token);
-    return payload.role === "ROLE_ADMIN" || payload.role === "ROLE_USER" ? payload : null;
-  } catch (e) {
-    return null;
-  }
-};
-
-const API_BASE_URL = process.env.REACT_APP_API_BASE_URL;
+import { API_BASE_URL, getValidTokenPayload } from "services/apiConfig";
 
 function SignIn() {
   // Chakra color mode
@@ -143,7 +119,7 @@ function SignIn() {
     const requestBody = { name, password };
 
     try {
-      const response = await fetch(`${API_BASE_URL}/api/auth/login`, {
+      const response = await fetch(`${API_BASE_URL}/auth/login`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(requestBody),
