@@ -3,6 +3,16 @@ import { ChakraProvider } from "@chakra-ui/react";
 import { fireEvent, render, screen } from "@testing-library/react";
 import "@testing-library/jest-dom";
 import BillModal from "./BillModal";
+import { feeCampaignApi } from "./billingApi";
+
+jest.mock("./billingApi", () => ({
+  feeCampaignApi: { list: jest.fn() },
+}));
+
+beforeEach(() => {
+  jest.clearAllMocks();
+  feeCampaignApi.list.mockResolvedValue([]);
+});
 
 beforeAll(() => {
   Object.defineProperty(window, "matchMedia", {
@@ -28,7 +38,7 @@ function renderModal(props) {
   );
 }
 
-test("create mode shows billingPeriod for periodic fees and switches to contribution fields", () => {
+test("create mode shows billingPeriod for periodic fees and switches to contribution fields", async () => {
   renderModal({ mode: "create", userData: null });
 
   expect(screen.getByLabelText(/Kỳ thu/i)).toBeInTheDocument();
@@ -41,6 +51,7 @@ test("create mode shows billingPeriod for periodic fees and switches to contribu
   expect(screen.getByLabelText(/Mã đợt đóng góp/i)).toBeInTheDocument();
   expect(screen.getByLabelText(/ID hộ tham gia/i)).toBeInTheDocument();
   expect(screen.getByRole("checkbox")).toBeInTheDocument();
+  expect(await screen.findByText(/Chưa có đợt đóng góp tự nguyện nào đang mở/i)).toBeInTheDocument();
 });
 
 test("edit mode locks apartmentNumber and disables billType for period/campaign bills", () => {
@@ -136,4 +147,35 @@ test("edit mode also locks CANCELLED bills", () => {
     /Hóa đơn đã thanh toán, đã hủy hoặc đã phát sinh giao dịch nên không thể chỉnh sửa/i
   );
   expect(screen.queryByRole("button", { name: /^Save$/i })).not.toBeInTheDocument();
+});
+
+test("contribution bills suggest only OPEN voluntary campaigns and fill campaignId, amount and description", async () => {
+  feeCampaignApi.list.mockResolvedValue([
+    { id: 1, campaignCode: "DG-TET-2027", name: "Ủng hộ Tết 2027", billingPeriod: "2027-01", mandatory: false, status: "OPEN", defaultAmount: 200000 },
+    { id: 2, campaignCode: "QL-2027-01", name: "Phí quản lý T1", billingPeriod: "2027-01", mandatory: true, status: "OPEN", defaultAmount: null },
+  ]);
+  renderModal({ mode: "create", userData: null });
+
+  fireEvent.change(screen.getByDisplayValue("FIXED_COST"), { target: { value: "CONTRIBUTION" } });
+
+  expect(await screen.findByRole("option", { name: /DG-TET-2027/ })).toBeInTheDocument();
+  expect(feeCampaignApi.list).toHaveBeenCalledWith({ status: "OPEN" });
+  expect(screen.queryByRole("option", { name: /QL-2027-01/ })).not.toBeInTheDocument();
+
+  fireEvent.change(screen.getByLabelText(/Chọn nhanh đợt đóng góp/i), { target: { value: "DG-TET-2027" } });
+
+  expect(screen.getByLabelText(/Mã đợt đóng góp/i)).toHaveValue("DG-TET-2027");
+  expect(screen.getByDisplayValue("200000")).toBeInTheDocument();
+  expect(screen.getByDisplayValue("Ủng hộ Tết 2027")).toBeInTheDocument();
+});
+
+test("contribution campaign lookup failure still allows typing the campaign code directly", async () => {
+  feeCampaignApi.list.mockRejectedValue(new Error("Network Error"));
+  renderModal({ mode: "create", userData: null });
+
+  fireEvent.change(screen.getByDisplayValue("FIXED_COST"), { target: { value: "CONTRIBUTION" } });
+
+  expect(await screen.findByText(/vẫn có thể nhập mã trực tiếp/i)).toBeInTheDocument();
+  fireEvent.change(screen.getByLabelText(/Mã đợt đóng góp/i), { target: { value: "DG-MANUAL" } });
+  expect(screen.getByLabelText(/Mã đợt đóng góp/i)).toHaveValue("DG-MANUAL");
 });

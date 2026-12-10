@@ -171,7 +171,7 @@ class BillServiceBillingRulesTest {
                 eq(11L),
                 contains("A101"),
                 eq("Bill: Phí quản lý T6"),
-                eq("/bills/101/payment"));
+                eq("/user/payment?billId=101"));
         verify(apartmentRepository, never()).findByApartmentNumber(anyString());
     }
 
@@ -196,7 +196,7 @@ class BillServiceBillingRulesTest {
                 eq(21L),
                 contains("A202"),
                 eq("Bill: QL tháng 6"),
-                eq("/user/apartment-detail"));
+                eq("/user/payment?billId=201"));
         verify(apartmentRepository, never()).findByApartmentNumber(anyString());
     }
 
