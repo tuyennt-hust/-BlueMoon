@@ -268,7 +268,8 @@ public class BillService {
         if (linkedFeeType == null && feeTypeRepository != null && campaign.getFeeCode() != null) {
             linkedFeeType = feeTypeRepository.findByFeeCodeIgnoreCase(campaign.getFeeCode()).orElse(null);
         }
-        if (linkedFeeType != null && (!linkedFeeType.isActive() || linkedFeeType.isMandatory())) {
+        // R14: thiếu FeeType sau fallback theo feeCode cũng bị từ chối, không lập hóa đơn khi chưa xác minh được loại khoản thu.
+        if (linkedFeeType == null || !linkedFeeType.isActive() || linkedFeeType.isMandatory()) {
             throw new IllegalArgumentException(
                     "Loại khoản thu của đợt đóng góp không hợp lệ hoặc không phải khoản tự nguyện đang hoạt động");
         }

@@ -226,11 +226,19 @@ public class DefaultInitialFeeService implements InitialFeeService {
             if (rentRequestedDate.isAfter(today)) {
                 return;
             }
+            // E03: preserve a THUE item already reconciled by admin; never downgrade it back to NEEDS_REVIEW.
+            if (HouseholdInitialFeeStatusService.isReconciledRent(existingRent, billRepository)) {
+                items.add(new InitialFeeResult.Item("THUE", InitialFeeResult.Status.ALREADY_EXISTS,
+                        existingRent.getBillId(), "Phí thuê đã được admin đối soát"));
+                return;
+            }
             String rentReason = "Phí thuê RENTAL cần admin đối soát theo thỏa thuận thuê";
+            // Keep the previously reconciled bill id (e.g. now cancelled) for traceability.
+            Long previousRentBillId = existingRent != null ? existingRent.getBillId() : null;
             upsertPending(household.getId(), rentRequestedDate, periodText, "THUE",
-                    PendingInitialFeeStatus.NEEDS_REVIEW, null, rentReason);
+                    PendingInitialFeeStatus.NEEDS_REVIEW, previousRentBillId, rentReason);
             items.add(new InitialFeeResult.Item(
-                    "THUE", InitialFeeResult.Status.NEEDS_REVIEW, null, rentReason));
+                    "THUE", InitialFeeResult.Status.NEEDS_REVIEW, previousRentBillId, rentReason));
         }
     }
 

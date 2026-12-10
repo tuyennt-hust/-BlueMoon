@@ -533,6 +533,20 @@ class BillServiceBillingRulesTest {
         inactiveTypeDto.setParticipationConfirmed(true);
         assertThrows(IllegalArgumentException.class, () -> billService.saveBill(inactiveTypeDto));
 
+        // R14 regression: campaign without linked FeeType and no FeeType found by feeCode fallback -> 400, no bill saved
+        when(feeCampaignRepository.findByCampaignCode("ORPHAN-CMP"))
+                .thenReturn(Optional.of(voluntaryCampaign("ORPHAN-CMP", FeeCampaignStatus.OPEN, false, null)));
+        when(feeTypeRepository.findByFeeCodeIgnoreCase("DONGGOP")).thenReturn(Optional.empty());
+        BillDTO orphanTypeDto = new BillDTO();
+        orphanTypeDto.setApartmentNumber("A101");
+        orphanTypeDto.setBillType(BillType.CONTRIBUTION);
+        orphanTypeDto.setAmount(50_000d);
+        orphanTypeDto.setHouseholdId(42L);
+        orphanTypeDto.setCampaignId("ORPHAN-CMP");
+        orphanTypeDto.setParticipationConfirmed(true);
+        assertThrows(IllegalArgumentException.class, () -> billService.saveBill(orphanTypeDto));
+        verify(billRepository, never()).save(any(Bill.class));
+
         when(feeCampaignRepository.findByCampaignCode("T06-A"))
                 .thenReturn(Optional.of(voluntaryCampaign("T06-A", FeeCampaignStatus.OPEN, false, activeVolType)));
         Apartment otherApartment = new Apartment();

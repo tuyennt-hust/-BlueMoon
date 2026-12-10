@@ -100,6 +100,14 @@ public class HouseholdInitialFeeStatusService {
             }
         }
 
+        // E02: every mandatory periodic fee code must be accounted for; a missing item is never treated as completed.
+        for (String code : MANDATORY_PERIODIC_CODES) {
+            boolean present = result.items().stream().anyMatch(item -> code.equalsIgnoreCase(item.feeCode()));
+            if (!present) {
+                return InitialFeeStatus.NEEDS_REVIEW;
+            }
+        }
+
         boolean hasWaiting = result.items().stream()
                 .anyMatch(item -> item.status() == InitialFeeResult.Status.WAITING_FOR_PERIOD);
         if (hasWaiting) {
@@ -112,20 +120,35 @@ public class HouseholdInitialFeeStatusService {
         }
         if ("RENTAL".equalsIgnoreCase(resolvedOccupancy.get())) {
             boolean rentVerified = result.items().stream()
-                    .anyMatch(item -> "THUE".equalsIgnoreCase(item.feeCode())
-                            && ((item.status() == InitialFeeResult.Status.CREATED && item.billId() != null)
-                                || (item.status() == InitialFeeResult.Status.ALREADY_EXISTS && item.billId() != null)));
+                    .anyMatch(item -> "THUE".equalsIgnoreCase(item.feeCode()) && isIssuedWithBill(item));
             if (!rentVerified) {
                 return InitialFeeStatus.NEEDS_REVIEW;
             }
         }
 
         boolean allValidOrGenuinelyNotApplicable = result.items().stream()
-                .allMatch(item ->
-                        (item.status() == InitialFeeResult.Status.CREATED && item.billId() != null)
-                        || (item.status() == InitialFeeResult.Status.ALREADY_EXISTS && item.billId() != null)
-                        || item.isGenuinelyNotApplicable());
+                .allMatch(item -> isIssuedWithBill(item) || item.isGenuinelyNotApplicable());
         return allValidOrGenuinelyNotApplicable ? InitialFeeStatus.COMPLETED : InitialFeeStatus.NEEDS_REVIEW;
+    }
+
+    private static boolean isIssuedWithBill(InitialFeeResult.Item item) {
+        return (item.status() == InitialFeeResult.Status.CREATED
+                || item.status() == InitialFeeResult.Status.ALREADY_EXISTS)
+                && item.billId() != null;
+    }
+
+    /**
+     * E03: a THUE row counts as reconciled only when admin marked it COMPLETED with a bill that still exists
+     * and is not cancelled. Such a row must be preserved and never downgraded back to NEEDS_REVIEW.
+     */
+    public static boolean isReconciledRent(PendingInitialFeeRequest row, BillRepository billRepository) {
+        if (row == null || row.getStatus() != PendingInitialFeeStatus.COMPLETED || row.getBillId() == null
+                || billRepository == null) {
+            return false;
+        }
+        return billRepository.findById(row.getBillId())
+                .map(bill -> !bill.isCancelled())
+                .orElse(false);
     }
 
     /**
@@ -239,7 +262,7 @@ public class HouseholdInitialFeeStatusService {
             } else if ("RENTAL".equalsIgnoreCase(occupancy.get())) {
                 boolean rentCompleted = pendingRows.stream()
                         .anyMatch(r -> "THUE".equalsIgnoreCase(r.getFeeCode())
-                                && r.getStatus() == PendingInitialFeeStatus.COMPLETED);
+                                && isReconciledRent(r, billRepository));
                 if (!rentCompleted) {
                     hasNeedsReview = true;
                 }

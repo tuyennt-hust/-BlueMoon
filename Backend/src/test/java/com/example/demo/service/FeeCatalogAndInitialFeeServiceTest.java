@@ -948,6 +948,45 @@ class FeeCatalogAndInitialFeeServiceTest {
     }
 
     @Test
+    void e02AggregationRequiresFullApplicableFeeCodeSetBeforeCompleted() {
+        Optional<String> owner = Optional.of("OWNER_OCCUPIED");
+        Optional<String> rental = Optional.of("RENTAL");
+
+        // Only QL present (DV missing from response) -> NEEDS_REVIEW, never COMPLETED
+        assertEquals(InitialFeeStatus.NEEDS_REVIEW, HouseholdInitialFeeStatusService.aggregate(
+                new InitialFeeResult(List.of(
+                        new InitialFeeResult.Item("QL", InitialFeeResult.Status.CREATED, 101L, "ok"))),
+                owner));
+
+        // Only DV present -> NEEDS_REVIEW
+        assertEquals(InitialFeeStatus.NEEDS_REVIEW, HouseholdInitialFeeStatusService.aggregate(
+                new InitialFeeResult(List.of(
+                        new InitialFeeResult.Item("DV", InitialFeeResult.Status.ALREADY_EXISTS, 102L, "exists"))),
+                owner));
+
+        // Missing DV must not be hidden by a WAITING_FOR_PERIOD on QL
+        assertEquals(InitialFeeStatus.NEEDS_REVIEW, HouseholdInitialFeeStatusService.aggregate(
+                new InitialFeeResult(List.of(
+                        new InitialFeeResult.Item("QL", InitialFeeResult.Status.WAITING_FOR_PERIOD, null, "wait"))),
+                owner));
+
+        // RENTAL with QL & DV issued but THUE missing from response -> NEEDS_REVIEW
+        assertEquals(InitialFeeStatus.NEEDS_REVIEW, HouseholdInitialFeeStatusService.aggregate(
+                new InitialFeeResult(List.of(
+                        new InitialFeeResult.Item("QL", InitialFeeResult.Status.CREATED, 101L, "ok"),
+                        new InitialFeeResult.Item("DV", InitialFeeResult.Status.CREATED, 102L, "ok"))),
+                rental));
+
+        // RENTAL with full set QL, DV and reconciled THUE bill -> COMPLETED
+        assertEquals(InitialFeeStatus.COMPLETED, HouseholdInitialFeeStatusService.aggregate(
+                new InitialFeeResult(List.of(
+                        new InitialFeeResult.Item("QL", InitialFeeResult.Status.CREATED, 101L, "ok"),
+                        new InitialFeeResult.Item("DV", InitialFeeResult.Status.CREATED, 102L, "ok"),
+                        new InitialFeeResult.Item("THUE", InitialFeeResult.Status.ALREADY_EXISTS, 103L, "reconciled"))),
+                rental));
+    }
+
+    @Test
     void retryPendingForPeriodSynchronizesHouseholdStatusAndLeavesNeedsReviewUntouched() {
         HouseholdInitialFeeStatusService statusSync = new HouseholdInitialFeeStatusService(
                 householdRepository, pendingRequestRepository, billRepository, managementFeePayer);
@@ -1052,6 +1091,93 @@ class FeeCatalogAndInitialFeeServiceTest {
         initialFeeService.retryPendingForPeriod(YearMonth.of(2026, 6), "DV");
         assertEquals(PendingInitialFeeStatus.COMPLETED, ownerDv.getStatus());
         assertEquals(InitialFeeStatus.COMPLETED, ownerHh.getInitialFeeStatus());
+    }
+
+    private Household stubRentalHouseholdWithIssuedPeriodicBills(PendingInitialFeeRequest rentRow, Bill rentBill) {
+        ReflectionTestUtils.setField(initialFeeService, "clock",
+                Clock.fixed(Instant.parse("2026-06-15T02:00:00Z"), ZoneId.of("Asia/Ho_Chi_Minh")));
+        Apartment apt = apartment(5L, "A101", 60.0);
+        Household hh = household(42L, apt, LocalDate.of(2026, 6, 1), null);
+        hh.setOccupancyType(HouseholdOccupancyType.RENTAL);
+        hh.setInitialFeeStatus(InitialFeeStatus.COMPLETED);
+        Bill ql = new Bill();
+        ql.setId(1001L);
+        ql.setStatus(BillStatus.UNPAID);
+        Bill dv = new Bill();
+        dv.setId(1002L);
+        dv.setStatus(BillStatus.UNPAID);
+
+        when(householdRepository.findById(42L)).thenReturn(Optional.of(hh));
+        when(managementFeePayer.findHouseholdId(5L, YearMonth.of(2026, 6))).thenReturn(Optional.of(42L));
+        when(billRepository.findByIssueApartmentIdAndBillingPeriodAndFeeCode(5L, "2026-06", "QL"))
+                .thenReturn(Optional.of(ql));
+        when(billRepository.findByIssueApartmentIdAndBillingPeriodAndFeeCode(5L, "2026-06", "DV"))
+                .thenReturn(Optional.of(dv));
+        when(pendingRequestRepository.findByHouseholdIdAndBillingPeriodAndFeeCode(42L, "2026-06", "QL"))
+                .thenReturn(Optional.empty());
+        when(pendingRequestRepository.findByHouseholdIdAndBillingPeriodAndFeeCode(42L, "2026-06", "DV"))
+                .thenReturn(Optional.empty());
+        when(pendingRequestRepository.findByHouseholdIdAndBillingPeriodAndFeeCode(42L, "2026-06", "THUE"))
+                .thenReturn(Optional.of(rentRow));
+        when(billRepository.findById(rentBill.getId())).thenReturn(Optional.of(rentBill));
+        return hh;
+    }
+
+    @Test
+    void e03ReconciledRentIsPreservedAndHouseholdStaysCompletedOnRecall() {
+        PendingInitialFeeRequest rentRow = pendingRow(7L, 42L, "2026-06", "THUE");
+        rentRow.setStatus(PendingInitialFeeStatus.COMPLETED);
+        rentRow.setBillId(3001L);
+        rentRow.setReason("Admin đã đối soát hợp đồng thuê");
+        Bill rentBill = new Bill();
+        rentBill.setId(3001L);
+        rentBill.setStatus(BillStatus.UNPAID);
+        Household hh = stubRentalHouseholdWithIssuedPeriodicBills(rentRow, rentBill);
+        HouseholdInitialFeeStatusService statusSync = new HouseholdInitialFeeStatusService(
+                householdRepository, pendingRequestRepository, billRepository, managementFeePayer);
+
+        InitialFeeResult result = initialFeeService.ensureInitialFees(42L, LocalDate.of(2026, 6, 1));
+
+        InitialFeeResult.Item rentItem = result.items().stream()
+                .filter(i -> "THUE".equals(i.feeCode())).findFirst().orElseThrow();
+        assertEquals(InitialFeeResult.Status.ALREADY_EXISTS, rentItem.status());
+        assertEquals(3001L, rentItem.billId());
+        assertEquals(PendingInitialFeeStatus.COMPLETED, rentRow.getStatus());
+        assertEquals(3001L, rentRow.getBillId());
+        assertEquals("Admin đã đối soát hợp đồng thuê", rentRow.getReason());
+        verify(pendingRequestRepository, never()).save(any(PendingInitialFeeRequest.class));
+        assertEquals(InitialFeeStatus.COMPLETED, statusSync.aggregate(hh, result));
+
+        // Re-synchronizing after a retry must not downgrade COMPLETED to NEEDS_REVIEW either.
+        when(householdRepository.findByIdForUpdate(42L)).thenReturn(Optional.of(hh));
+        when(pendingRequestRepository.findByHouseholdIdAndBillingPeriod(42L, "2026-06"))
+                .thenReturn(List.of(rentRow));
+        assertEquals(Optional.of(InitialFeeStatus.COMPLETED), statusSync.synchronizeAfterRetry(
+                42L, Clock.fixed(Instant.parse("2026-06-15T02:00:00Z"), ZoneId.of("Asia/Ho_Chi_Minh"))));
+        assertEquals(InitialFeeStatus.COMPLETED, hh.getInitialFeeStatus());
+        assertEquals(PendingInitialFeeStatus.COMPLETED, rentRow.getStatus());
+        verify(householdRepository, never()).save(any(Household.class));
+    }
+
+    @Test
+    void e03RentReconciledAgainstCancelledBillIsNotTreatedAsValid() {
+        PendingInitialFeeRequest rentRow = pendingRow(8L, 42L, "2026-06", "THUE");
+        rentRow.setStatus(PendingInitialFeeStatus.COMPLETED);
+        rentRow.setBillId(3002L);
+        Bill cancelledRent = new Bill();
+        cancelledRent.setId(3002L);
+        cancelledRent.setStatus(BillStatus.CANCELLED);
+        Household hh = stubRentalHouseholdWithIssuedPeriodicBills(rentRow, cancelledRent);
+
+        InitialFeeResult result = initialFeeService.ensureInitialFees(42L, LocalDate.of(2026, 6, 1));
+
+        InitialFeeResult.Item rentItem = result.items().stream()
+                .filter(i -> "THUE".equals(i.feeCode())).findFirst().orElseThrow();
+        assertEquals(InitialFeeResult.Status.NEEDS_REVIEW, rentItem.status());
+        assertEquals(PendingInitialFeeStatus.NEEDS_REVIEW, rentRow.getStatus());
+        assertEquals(3002L, rentRow.getBillId());
+        assertEquals(InitialFeeStatus.NEEDS_REVIEW, HouseholdInitialFeeStatusService.aggregate(
+                result, Optional.of(hh.getOccupancyType().name())));
     }
 
     private PendingInitialFeeRequest pendingRow(long id, long householdId, String period, String feeCode) {
