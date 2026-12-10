@@ -14,15 +14,6 @@ import {
   Button,
   useDisclosure,
   Spinner,
-  Checkbox,
-  Modal,
-  ModalOverlay,
-  ModalContent,
-  ModalHeader,
-  ModalFooter,
-  ModalBody,
-  ModalCloseButton,
-  Select,
 } from '@chakra-ui/react';
 import * as React from 'react';
 import { useToast } from '@chakra-ui/react';
@@ -42,7 +33,9 @@ import { MdCancel, MdCheckCircle } from 'react-icons/md';
 import AppartmentModal from './ApartmentModal';
 import columnsDataIcon from '../dataTables/components/AppartmentIconButton';
 import UserListModal from '../dataTables/components/UserListModal';
-import { FiPlus, FiFilter, FiCheckSquare, FiXSquare, FiDownload, FiEdit } from 'react-icons/fi';
+import HouseholdManagementModal from './HouseholdManagementModal';
+import HouseholdHeadChangeRequests from './HouseholdHeadChangeRequests';
+import { FiPlus, FiFilter, FiDownload } from 'react-icons/fi';
 
 const columnHelper = createColumnHelper();
 const API_BASE_URL = process.env.REACT_APP_API_BASE_URL;
@@ -112,30 +105,9 @@ const generateColumns = (
   toast,
   handleEdit,
   handleView,
-  selectedRows,
-  setSelectedRows,
+  handleManageHouseholds,
 ) => {
   return [
-    {
-      id: 'select',
-      header: () => (
-        <Text fontSize={{ sm: '10px', lg: '12px' }} color="gray.400">
-          Select
-        </Text>
-      ),
-      cell: ({ row }) => (
-        <Checkbox
-          isChecked={selectedRows.includes(row.original.id)}
-          onChange={(e) => {
-            if (e.target.checked) {
-              setSelectedRows([...selectedRows, row.original.id]);
-            } else {
-              setSelectedRows(selectedRows.filter((id) => id !== row.original.id));
-            }
-          }}
-        />
-      ),
-    },
     ...columnsConfig.map(({ Header, accessor }) =>
       columnHelper.accessor(accessor, {
         id: accessor,
@@ -188,18 +160,21 @@ const generateColumns = (
         },
       }),
     ),
-    ...columnsDataIcon({ setData, toast, handleEdit, handleView }),
+    ...columnsDataIcon({ setData, toast, handleEdit, handleView, handleManageHouseholds }),
   ];
 };
 
 export default function ColumnTable({ tableData, columnsConfig, refreshData }) {
   const [userList, setUserList] = React.useState([]);
   const [isUserListOpen, setUserListOpen] = React.useState(false);
+  const [isHouseholdOpen, setHouseholdOpen] = React.useState(false);
+  const [isHeadRequestsOpen, setHeadRequestsOpen] = React.useState(false);
+  const [selectedApartmentForHouseholds, setSelectedApartmentForHouseholds] = React.useState(null);
   const [sorting, setSorting] = React.useState([]);
   const textColor = useColorModeValue('secondaryGray.900', 'white');
   const borderColor = useColorModeValue('gray.200', 'whiteAlpha.100');
   const toast = useToast();
-  const [data, setData] = React.useState([]);
+  const [, setData] = React.useState([]);
   const [originalData, setOriginalData] = React.useState([]);
   const [error, setError] = React.useState('');
   const [currentPage, setCurrentPage] = React.useState(1);
@@ -210,11 +185,7 @@ export default function ColumnTable({ tableData, columnsConfig, refreshData }) {
   const [mode, setMode] = React.useState('');
   const { isOpen, onOpen, onClose } = useDisclosure();
   const { isOpen: isFilterOpen, onOpen: onFilterOpen, onClose: onFilterClose } = useDisclosure();
-  const { isOpen: isStatusModalOpen, onOpen: onStatusModalOpen, onClose: onStatusModalClose } = useDisclosure();
-  const [selectedRows, setSelectedRows] = React.useState([]);
-  const [selectedStatus, setSelectedStatus] = React.useState('');
   const [searchTerm, setSearchTerm] = React.useState('');
-  const [isAllSelected, setIsAllSelected] = React.useState(false);
 
   const [newUser, setNewUser] = React.useState({
     apartmentNumber: '',
@@ -240,6 +211,11 @@ export default function ColumnTable({ tableData, columnsConfig, refreshData }) {
     setCurrentPage(1);
     setIsLoading(false);
   };
+
+  const handleManageHouseholds = React.useCallback((apartment) => {
+    setSelectedApartmentForHouseholds(apartment);
+    setHouseholdOpen(true);
+  }, []);
 
   const handleExport = async () => {
     setIsLoading(true);
@@ -488,94 +464,6 @@ export default function ColumnTable({ tableData, columnsConfig, refreshData }) {
     }
   };
 
-  const handleSelectAll = () => {
-    setSelectedRows(data.map((item) => item.id));
-  };
-
-  const handleDeselectAll = () => {
-    setSelectedRows([]);
-  };
-
-  const handleSetStatus = async () => {
-    if (!selectedRows.length) {
-      toast({
-        title: 'No apartments selected!',
-        description: 'Please select at least one apartment to update status.',
-        status: 'warning',
-        duration: 2000,
-        isClosable: true,
-      });
-      return;
-    }
-    onStatusModalOpen();
-  };
-
-  const handleStatusSubmit = async () => {
-    if (!selectedStatus) {
-      toast({
-        title: 'No status selected!',
-        description: 'Please select a status to update.',
-        status: 'warning',
-        duration: 2000,
-        isClosable: true,
-      });
-      return;
-    }
-
-    setIsLoading(true);
-    try {
-      const token = localStorage.getItem('token');
-      const response = await axios.post(
-        `${API_BASE_URL}/api/apartments/batch-update-status`,
-        {
-          ids: selectedRows,
-          status: selectedStatus,
-        },
-        {
-          headers: {
-            Authorization: `Bearer ${token}`,
-            'Content-Type': 'application/json',
-          },
-        },
-      );
-
-      if (response.status === 200) {
-        toast({
-          title: 'Status Updated!',
-          description: `Status for ${selectedRows.length} apartments updated to ${selectedStatus}.`,
-          status: 'success',
-          duration: 2000,
-          isClosable: true,
-        });
-
-        setData((prevData) =>
-          prevData.map((item) =>
-            selectedRows.includes(item.id) ? { ...item, status: selectedStatus } : item,
-          ),
-        );
-        setOriginalData((prevData) =>
-          prevData.map((item) =>
-            selectedRows.includes(item.id) ? { ...item, status: selectedStatus } : item,
-          ),
-        );
-        setSelectedRows([]);
-        onStatusModalClose();
-        refreshData();
-      }
-    } catch (error) {
-      console.error('Error updating status:', error);
-      toast({
-        title: 'Update Failed!',
-        description: 'An error occurred while updating the status.',
-        status: 'error',
-        duration: 2000,
-        isClosable: true,
-      });
-    } finally {
-      setIsLoading(false);
-    }
-  };
-
   // Memoize filtered data to prevent unnecessary re-computations
   const filteredData = React.useMemo(() => {
     if (searchTerm.trim() === '') {
@@ -596,16 +484,6 @@ export default function ColumnTable({ tableData, columnsConfig, refreshData }) {
     }, 300),
     [],
   );
-  const handleToggleSelectAll = () => {
-    if (isAllSelected) {
-      setSelectedRows([]);
-      setIsAllSelected(false);
-    } else {
-      setSelectedRows(data.map((item) => item.id));
-      setIsAllSelected(true);
-    }
-  };
-
   React.useEffect(() => {
     setIsLoading(true);
     if (Array.isArray(tableData)) {
@@ -631,10 +509,17 @@ export default function ColumnTable({ tableData, columnsConfig, refreshData }) {
         toast,
         handleEdit,
         handleView,
-        selectedRows,
-        setSelectedRows,
+        handleManageHouseholds,
       ),
-    [columnsConfig, textColor, selectedRows],
+    [
+      columnsConfig,
+      textColor,
+      toast,
+      handleEdit,
+      handleView,
+      handleManageHouseholds,
+      toggleStatusHandler,
+    ],
   );
 
   const table = useReactTable({
@@ -681,31 +566,13 @@ export default function ColumnTable({ tableData, columnsConfig, refreshData }) {
       </Flex>
       <Flex px="25px" mb="8px" justifyContent="space-between" align="center">
         <Flex align="center" gap="8px" flexWrap="wrap">
+          <Text fontSize="sm" color="gray.500">Trạng thái căn hộ được đồng bộ theo hồ sơ cư trú.</Text>
           <Button
-            leftIcon={isAllSelected ? <FiXSquare /> : <FiCheckSquare />}
-            variant="darkBrand"
-            color="white"
-            fontSize="sm"
-            fontWeight="500"
-            borderRadius="10px"
-            px="15px"
-            py="5px"
-            onClick={handleToggleSelectAll}
+            variant="outline"
+            colorScheme="teal"
+            onClick={() => setHeadRequestsOpen(true)}
           >
-            {isAllSelected ? 'Deselect All' : 'Select All'}
-          </Button>
-          <Button
-            leftIcon={<FiEdit />}
-            variant="darkBrand"
-            color="white"
-            fontSize="sm"
-            fontWeight="500"
-            borderRadius="10px"
-            px="15px"
-            py="5px"
-            onClick={handleSetStatus}
-          >
-            Set Status
+            Yêu cầu đổi chủ hộ
           </Button>
         </Flex>
         <Box w={{ base: '100%', md: '300px' }}>
@@ -843,51 +710,21 @@ export default function ColumnTable({ tableData, columnsConfig, refreshData }) {
         onClose={() => setUserListOpen(false)}
         users={userList}
       />
+      <HouseholdManagementModal
+        isOpen={isHouseholdOpen}
+        onClose={() => setHouseholdOpen(false)}
+        apartment={selectedApartmentForHouseholds}
+      />
+      <HouseholdHeadChangeRequests
+        isOpen={isHeadRequestsOpen}
+        onClose={() => setHeadRequestsOpen(false)}
+      />
       <ApartmentFilterModal
         isOpen={isFilterOpen}
         onClose={onFilterClose}
         onFilterSuccess={handleFilterSuccess}
       />
 
-      <Modal isOpen={isStatusModalOpen} onClose={onStatusModalClose}>
-        <ModalOverlay />
-        <ModalContent>
-          <ModalHeader>Setup Apartment Status</ModalHeader>
-          <ModalCloseButton />
-          <ModalBody>
-            <Text mb={4}>
-              You are setting up status for {selectedRows.length} apartment(s).
-            </Text>
-            <Select
-              placeholder="Select status"
-              value={selectedStatus}
-              onChange={(e) => setSelectedStatus(e.target.value)}
-            >
-              <option value="OCCUPIED">OCCUPIED</option>
-              <option value="VACANT">VACANT</option>
-              <option value="RENT">RENT</option>
-            </Select>
-          </ModalBody>
-          <ModalFooter>
-            <Button 
-              variant="darkBrand"
-              color="white"
-              fontSize="sm"
-              fontWeight="500"
-              borderRadius="10px"
-              px="15px"
-              py="5px"
-              mr={3}
-              onClick={handleStatusSubmit}
-            >
-              Submit
-            </Button>
-            <Button variant="ghost" onClick={onStatusModalClose}>
-              Cancel
-            </Button>
-          </ModalFooter>
-        </ModalContent>
-      </Modal>
     </Card>
   );
 }

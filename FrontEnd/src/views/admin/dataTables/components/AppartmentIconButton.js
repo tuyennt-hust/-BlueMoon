@@ -1,11 +1,11 @@
 import { useState } from 'react';
-import { MdDelete, MdCheckCircle, MdEdit, MdVisibility } from 'react-icons/md';
+import { MdDelete, MdCheckCircle, MdEdit, MdVisibility, MdHomeWork } from 'react-icons/md';
 import { Icon, IconButton, Spinner, Flex, Text } from '@chakra-ui/react';
 import { createColumnHelper } from '@tanstack/react-table';
 
 const columnHelper = createColumnHelper();
 const API_BASE_URL = process.env.REACT_APP_API_BASE_URL;
-const ActionsCell = ({ row, setData, toast, handleEdit, handleView }) => {
+const ActionsCell = ({ row, setData, toast, handleEdit, handleView, handleManageHouseholds }) => {
   const [status, setStatus] = useState('idle'); // "idle" | "loading" | "success"
 
   const handleDelete = async () => {
@@ -61,6 +61,14 @@ const ActionsCell = ({ row, setData, toast, handleEdit, handleView }) => {
         onClick={() => handleView(row.id)}
       />
       <IconButton
+        aria-label="Manage households"
+        title="Quản lý hộ gia đình và lịch sử cư trú"
+        icon={<Icon as={MdHomeWork} w="22px" h="22px" color="teal.600" />}
+        size="sm"
+        variant="ghost"
+        onClick={() => handleManageHouseholds(row)}
+      />
+      <IconButton
         aria-label="Edit User"
         icon={<Icon as={MdEdit} w="24px" h="24px" color="blue.500" />}
         size="sm"
@@ -71,7 +79,7 @@ const ActionsCell = ({ row, setData, toast, handleEdit, handleView }) => {
   );
 };
 
-const columnsDataIcon = ({ setData, toast, handleEdit, handleView }) => {
+const columnsDataIcon = ({ setData, toast, handleEdit, handleView, handleManageHouseholds }) => {
   return [
     columnHelper.display({
       id: 'actions',
@@ -87,6 +95,7 @@ const columnsDataIcon = ({ setData, toast, handleEdit, handleView }) => {
           toast={toast}
           handleEdit={handleEdit}
           handleView={handleView}
+          handleManageHouseholds={handleManageHouseholds}
         />
       ),
     }),

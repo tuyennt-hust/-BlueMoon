@@ -28,7 +28,7 @@ const AppartmentModal = ({ isOpen, onClose, mode, userData, onSubmit, error }) =
       ...(mode !== 'view' ? { floor: '' } : {}),
       ...(mode !== 'view' ? { area: '' } : {}),
       ...(mode !== 'view' ? { type: '' } : {}),
-      ...(mode !== 'view' ? { status: '' } : {}),
+      ...(mode !== 'view' ? { status: 'VACANT' } : {}),
       ...(mode === 'view' ? { residents: '' } : {}),
   });
 
@@ -43,7 +43,7 @@ const AppartmentModal = ({ isOpen, onClose, mode, userData, onSubmit, error }) =
               ...(mode !== 'view' ? { floor: '' } : {}),
               ...(mode !== 'view' ? { area: '' } : {}),
               ...(mode !== 'view' ? { type: '' } : {}),
-              ...(mode !== 'view' ? { status: '' } : {}),
+              ...(mode !== 'view' ? { status: 'VACANT' } : {}),
               ...(mode === 'view' ? { residents: '' } : {}),
           });
       }
@@ -234,37 +234,7 @@ const AppartmentModal = ({ isOpen, onClose, mode, userData, onSubmit, error }) =
                                   isReadOnly={mode === 'view'}
                               />
 
-                              {mode !== 'view' ? (
-                                  <>
-                                      <FormLabel
-                                          display="flex"
-                                          ms="4px"
-                                          fontSize="sm"
-                                          fontWeight="500"
-                                          color={textColor}
-                                          mb="8px"
-                                      >
-                                          Status<Text color={brandStars}>*</Text>
-                                      </FormLabel>
-                                      <Select
-                                          name="status"
-                                          isRequired={true}
-                                          variant="auth"
-                                          fontSize="sm"
-                                          ms={{ base: '0px', md: '0px' }}
-                                          mb="24px"
-                                          fontWeight="500"
-                                          size="lg"
-                                          value={formData.status}
-                                          onChange={handleChange}
-                                          placeholder="Select status"
-                                      >
-                                          <option value="OCCUPIED">OCCUPIED</option>
-                                          <option value="RENT">RENT</option>
-                                          <option value="VACANT">VACANT</option>
-                                      </Select>
-                                  </>
-                              ) : (
+                              {mode !== 'create' ? (
                                   <>
                                       <FormLabel
                                           display="flex"
@@ -287,7 +257,14 @@ const AppartmentModal = ({ isOpen, onClose, mode, userData, onSubmit, error }) =
                                           value={formData.status}
                                           isReadOnly={true}
                                       />
+                                      <Text fontSize="xs" color="gray.500" mb="24px">
+                                          Trạng thái được đồng bộ theo hồ sơ cư trú; không sửa trực tiếp tại thông tin căn hộ.
+                                      </Text>
                                   </>
+                              ) : (
+                                  <Text fontSize="sm" color="gray.500" mb="24px">
+                                      Căn hộ mới mặc định VACANT. Trạng thái sẽ được cập nhật theo lịch cư trú có hiệu lực.
+                                  </Text>
                               )}
 
                               {error && (

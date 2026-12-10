@@ -71,6 +71,11 @@ Payload webhook chi tiết cần được đối chiếu với cấu hình SePay
 - `residenceType` là loại cư trú của thành viên. `occupancyType` là hình thức ở của hộ, gồm `OWNER_OCCUPIED` (chủ ở) và `RENTAL` (thuê). Khi tạo hộ, thiếu `occupancyType` hoặc truyền `null` thì mặc định `OWNER_OCCUPIED`. Dữ liệu lịch sử cần đối soát riêng, không suy diễn theo mặc định của request tạo mới.
 - Các mã lỗi nghiệp vụ đã quan sát qua đối chiếu tĩnh gồm HTTP 400, 403, 404 và 409. Điều kiện và payload lỗi đầy đủ còn chờ TV2 xác nhận.
 
+#### Đổi chủ hộ từ hồ sơ cư dân (TV5 duyệt phần tra cứu cho TV2-FINAL-FIX)
+
+- `GET /api/user/households/head-change-eligibility` trả HTTP 200 và mảng `householdId` (ví dụ `[21]` hoặc `[]`). Server lấy `residentId` theo tài khoản đang hoạt động của phiên đăng nhập, kiểm tra thành viên đang cư trú, loại chủ hộ hiện tại và hộ đã có yêu cầu `PENDING`. Tài khoản không có hồ sơ cư dân hợp lệ nhận HTTP 403.
+- `POST /api/user/households/{householdId}/head-change-requests` dùng ID từ kết quả tra cứu, không cần request body. Server kiểm tra lại trạng thái cư trú và yêu cầu đang chờ trước khi trả HTTP 201 cùng `HeadChangeRequestResponse`.
+
 ### INT-06B.1 — Tích hợp TV2–TV3 `InitialFeeService` (DRAFT — TV5 đã duyệt phương án, chờ nghiệm thu tích hợp)
 
 - Giao diện tích hợp nội bộ: `InitialFeeService.ensureInitialFees(Long householdId, LocalDate effectiveFrom)`.

@@ -186,3 +186,10 @@ Mỗi mục mới ghi ngày, mã công việc, chủ trì, thay đổi chính, t
   - **D03:** bổ sung mục D03 trong `docs/API_CONTRACT.md` cho `fee-types`, `fee-campaigns`, `pending-initial-fees`, `bills/batch` và link thông báo (request/response, quyền, mã lỗi, quy tắc nghiệp vụ), trạng thái DRAFT chờ TV5 review. Ghi lại hành vi `500` khi tham số sai định dạng do `GlobalExceptionHandler`.
   - **Kiểm tra local:** Maven offline `-Dtest=*Test` đạt 112/112 PASS (test tích hợp biên dịch sạch). Jest 9/9 suite, 63/63 test PASS. `CI=false npm run build` thành công.
   - **Chưa chạy:** `HouseholdBillingIntegrationTests` trên MySQL (máy chưa có `TEST_DB_*`), chờ CI. Chưa chạy E2E trên trình duyệt.
+
+## 10/12/2026 · TV5 · TV2-FINAL-FIX
+
+- Chuẩn bị cây tích hợp từ TV2 `42fb7fc` và main `fafd57d` trong worktree detached. Giữ thay đổi TV3 từ main và workspace E04/REL-02 riêng của TV5.
+- Hoàn thiện gửi yêu cầu đổi chủ hộ trong hồ sơ cư dân qua POST hiện có. TV5 duyệt GET chỉ đọc để lấy householdId theo thành viên hiện tại của tài khoản. Bỏ logging xác thực trong Axios, giữ cách gắn token và xử lý HTTP 401.
+- Chọn lịch sử cư trú liền trước theo cư dân và ngày bắt đầu. Reset phiên modal theo căn hộ, bỏ phản hồi cũ và tải lại dữ liệu sau lưu. INT-R01 tiếp tục chờ tích hợp TV1.
+- Frontend Jest 76/76, production build thành công với cảnh báo ESLint hiện hữu, unit test HouseholdHeadChangeRequestService 6/6 offline. Diff sạch. Chưa chạy E2E có database hay thao tác Git lên nhánh.

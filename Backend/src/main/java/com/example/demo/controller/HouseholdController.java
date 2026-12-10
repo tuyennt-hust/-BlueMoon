@@ -109,17 +109,26 @@ public class HouseholdController {
         return ResponseEntity.noContent().build();
     }
 
+    @GetMapping("/api/user/households/head-change-eligibility")
+    public List<Long> getHeadChangeEligibleHouseholdIds(Principal principal) {
+        return requestService.getEligibleHouseholdIds(requireActiveResident(principal));
+    }
+
     @PostMapping("/api/user/households/{householdId}/head-change-requests")
     public ResponseEntity<HeadChangeRequestResponse> submitHeadChangeRequest(
             @PathVariable Long householdId,
             Principal principal) {
+        HouseholdHeadChangeRequest request = requestService.submitRequest(householdId, requireActiveResident(principal));
+        return ResponseEntity.status(HttpStatus.CREATED).body(toRequestResponse(request));
+    }
+
+    private Long requireActiveResident(Principal principal) {
         User user = principal == null ? null : userRepository.findByName(principal.getName());
         if (user == null || !user.isActivation() || user.getResidentId() == null) {
             throw new AccessDeniedException("Tài khoản chưa được liên kết với hồ sơ cư dân đang hoạt động");
         }
 
-        HouseholdHeadChangeRequest request = requestService.submitRequest(householdId, user.getResidentId());
-        return ResponseEntity.status(HttpStatus.CREATED).body(toRequestResponse(request));
+        return user.getResidentId();
     }
 
     @GetMapping("/api/admin/household-head-change-requests")
