@@ -57,9 +57,25 @@ import {
     ];
   
     const fetchFilteredData = async () => {
+      setError([]);
+      if (
+        filters.minAmount !== '' &&
+        filters.maxAmount !== '' &&
+        Number(filters.minAmount) > Number(filters.maxAmount)
+      ) {
+        setError(['Số tiền tối thiểu không được lớn hơn số tiền tối đa.']);
+        return;
+      }
+      if (
+        filters.fromDueDate !== '' &&
+        filters.toDueDate !== '' &&
+        filters.fromDueDate > filters.toDueDate
+      ) {
+        setError(['Từ ngày hạn không được lớn hơn đến ngày hạn.']);
+        return;
+      }
       setIsFiltering(true);
       setFilterSuccess(false);
-      setError([]);
       try {
         const token = localStorage.getItem('token');
         if (!token) {
@@ -346,18 +362,22 @@ import {
                     >
                       Status<Text color={brandStars}>*</Text>
                     </FormLabel>
-                    <Input
+                    <Select
                       name="status"
                       value={filters.status}
                       onChange={handleFilterChange}
-                      placeholder="Enter status"
+                      placeholder="Select status"
                       variant="auth"
                       fontSize="sm"
                       ms={{ base: '0px', md: '0px' }}
                       mb="24px"
                       fontWeight="500"
                       size="lg"
-                    />
+                    >
+                      <option value="UNPAID">UNPAID</option>
+                      <option value="PAID">PAID</option>
+                      <option value="CANCELLED">CANCELLED</option>
+                    </Select>
                   </FormControl>
                   <FormControl>
                     <FormLabel

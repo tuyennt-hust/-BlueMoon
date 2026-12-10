@@ -1,11 +1,13 @@
 package com.example.demo.service;
 
+import com.example.demo.dto.InitialFeeResult;
 import com.example.demo.entity.Apartment;
 import com.example.demo.entity.Household;
 import com.example.demo.entity.HouseholdHeadChangeRequest;
 import com.example.demo.entity.HouseholdMember;
 import com.example.demo.entity.HouseholdRepresentativeHistory;
 import com.example.demo.entity.Resident;
+import com.example.demo.enums.HouseholdOccupancyType;
 import com.example.demo.enums.HouseholdRole;
 import com.example.demo.enums.InitialFeeStatus;
 import com.example.demo.enums.ApartmentStatus;
@@ -438,6 +440,142 @@ class HouseholdServiceTest {
         assertEquals(today, head.getEndDate());
         assertEquals(today, household.getEndDate());
         verify(representativeHistoryRepository, never()).save(any(HouseholdRepresentativeHistory.class));
+    }
+
+    @Test
+    void createHouseholdInvokesEnsureInitialFeesOnlyWhenEffectiveAndAggregatesThreeStates() {
+        LocalDate today = LocalDate.of(2026, 6, 15);
+        Clock pinnedClock = Clock.fixed(Instant.parse("2026-06-15T03:00:00Z"), ZoneId.of("Asia/Ho_Chi_Minh"));
+        householdService = new HouseholdService(apartmentRepository, residentRepository, householdRepository,
+                householdMemberRepository, representativeHistoryRepository, pinnedClock);
+        ReflectionTestUtils.setField(householdService, "entityManager", entityManager);
+        InitialFeeService mockInitialFees = org.mockito.Mockito.mock(InitialFeeService.class);
+        ReflectionTestUtils.setField(householdService, "initialFeeService", mockInitialFees);
+
+        Apartment apartment = apartment(7L);
+        Resident headResident = resident(12L);
+        when(apartmentRepository.findById(7L)).thenReturn(Optional.of(apartment));
+        when(residentRepository.findById(12L)).thenReturn(Optional.of(headResident));
+        when(householdRepository.countOverlappingHouseholds(anyLong(), any(LocalDate.class), any())).thenReturn(0L);
+        when(householdMemberRepository.countOverlappingMemberships(anyLong(), any(LocalDate.class), any())).thenReturn(0L);
+        when(householdMemberRepository.save(any(HouseholdMember.class))).thenAnswer(inv -> inv.getArgument(0));
+        when(representativeHistoryRepository.save(any(HouseholdRepresentativeHistory.class))).thenAnswer(inv -> inv.getArgument(0));
+        java.util.concurrent.atomic.AtomicLong idSeq = new java.util.concurrent.atomic.AtomicLong(100L);
+        when(householdRepository.save(any(Household.class))).thenAnswer(inv -> {
+            Household h = inv.getArgument(0);
+            if (h.getId() == null) {
+                h.setId(idSeq.incrementAndGet());
+            }
+            return h;
+        });
+
+        // 1) Active OWNER_OCCUPIED with all applicable fees CREATED/ALREADY_EXISTS -> COMPLETED
+        when(mockInitialFees.ensureInitialFees(101L, today)).thenReturn(new InitialFeeResult(List.of(
+                new InitialFeeResult.Item("QL", InitialFeeResult.Status.CREATED, 501L, "ok"),
+                new InitialFeeResult.Item("DV", InitialFeeResult.Status.ALREADY_EXISTS, 502L, "exists"))));
+        Household completedOwner = householdService.createHouseholdWithHead(
+                7L, 12L, today, ResidenceType.THUONGTRU, null, HouseholdOccupancyType.OWNER_OCCUPIED);
+        assertEquals(InitialFeeStatus.COMPLETED, completedOwner.getInitialFeeStatus());
+
+        // 2) Active RENTAL with THUE = NEEDS_REVIEW -> NEEDS_REVIEW
+        when(mockInitialFees.ensureInitialFees(102L, today)).thenReturn(new InitialFeeResult(List.of(
+                new InitialFeeResult.Item("QL", InitialFeeResult.Status.CREATED, 503L, "ok"),
+                new InitialFeeResult.Item("DV", InitialFeeResult.Status.CREATED, 504L, "ok"),
+                new InitialFeeResult.Item("THUE", InitialFeeResult.Status.NEEDS_REVIEW, null, "rent review"))));
+        Household reviewRental = householdService.createHouseholdWithHead(
+                7L, 12L, today, ResidenceType.TAMTRU, null, HouseholdOccupancyType.RENTAL);
+        assertEquals(InitialFeeStatus.NEEDS_REVIEW, reviewRental.getInitialFeeStatus());
+
+        // 3) Future scheduled household -> stays PENDING, ensureInitialFees NOT invoked prematurely
+        LocalDate futureStart = today.plusDays(10);
+        Household futureScheduled = householdService.createHouseholdWithHead(
+                7L, 12L, futureStart, ResidenceType.THUONGTRU, null, HouseholdOccupancyType.OWNER_OCCUPIED);
+        assertEquals(InitialFeeStatus.PENDING, futureScheduled.getInitialFeeStatus());
+        verify(mockInitialFees, never()).ensureInitialFees(103L, futureStart);
+    }
+
+    @Test
+    void synchronizeApartmentStatusesLocksInIdOrderActivatesPendingAndSkipsNeedsReviewOrLegacy() {
+        LocalDate today = LocalDate.of(2026, 6, 20);
+        Clock pinnedClock = Clock.fixed(Instant.parse("2026-06-20T01:00:00Z"), ZoneId.of("Asia/Ho_Chi_Minh"));
+        householdService = new HouseholdService(apartmentRepository, residentRepository, householdRepository,
+                householdMemberRepository, representativeHistoryRepository, pinnedClock);
+        ReflectionTestUtils.setField(householdService, "entityManager", entityManager);
+        InitialFeeService mockInitialFees = org.mockito.Mockito.mock(InitialFeeService.class);
+        ReflectionTestUtils.setField(householdService, "initialFeeService", mockInitialFees);
+
+        Apartment apt8 = apartment(8L);
+        Apartment apt7 = apartment(7L);
+        Apartment apt9 = apartment(9L);
+
+        Household pendingNowActive = household(70L, apt7, today);
+        pendingNowActive.setOccupancyType(HouseholdOccupancyType.OWNER_OCCUPIED);
+        pendingNowActive.setInitialFeeStatus(InitialFeeStatus.PENDING);
+
+        Household needsReviewHousehold = household(80L, apt8, today.minusDays(5));
+        needsReviewHousehold.setOccupancyType(HouseholdOccupancyType.RENTAL);
+        needsReviewHousehold.setInitialFeeStatus(InitialFeeStatus.NEEDS_REVIEW);
+
+        Household legacyNullStatus = household(90L, apt9, today.minusDays(10));
+        legacyNullStatus.setOccupancyType(null);
+        legacyNullStatus.setInitialFeeStatus(null);
+
+        when(apartmentRepository.findAll()).thenReturn(List.of(apt9, apt7, apt8));
+        when(householdRepository.findHouseholdOnDate(7L, today)).thenReturn(Optional.of(pendingNowActive));
+        when(householdRepository.findHouseholdOnDate(8L, today)).thenReturn(Optional.of(needsReviewHousehold));
+        when(householdRepository.findHouseholdOnDate(9L, today)).thenReturn(Optional.of(legacyNullStatus));
+        when(householdRepository.findByIdForUpdate(70L)).thenReturn(Optional.of(pendingNowActive));
+        when(householdRepository.save(any(Household.class))).thenAnswer(inv -> inv.getArgument(0));
+        when(mockInitialFees.ensureInitialFees(70L, today)).thenReturn(new InitialFeeResult(List.of(
+                new InitialFeeResult.Item("QL", InitialFeeResult.Status.CREATED, 601L, "ok"),
+                new InitialFeeResult.Item("DV", InitialFeeResult.Status.CREATED, 602L, "ok"))));
+
+        householdService.synchronizeApartmentStatuses(today);
+
+        InOrder lockOrder = inOrder(entityManager);
+        lockOrder.verify(entityManager).lock(apt7, LockModeType.PESSIMISTIC_WRITE);
+        lockOrder.verify(entityManager).lock(apt8, LockModeType.PESSIMISTIC_WRITE);
+        lockOrder.verify(entityManager).lock(apt9, LockModeType.PESSIMISTIC_WRITE);
+
+        assertEquals(InitialFeeStatus.COMPLETED, pendingNowActive.getInitialFeeStatus());
+        assertEquals(InitialFeeStatus.NEEDS_REVIEW, needsReviewHousehold.getInitialFeeStatus());
+        assertNull(legacyNullStatus.getInitialFeeStatus());
+        verify(mockInitialFees).ensureInitialFees(70L, today);
+        verify(mockInitialFees, never()).ensureInitialFees(anyLong(), org.mockito.ArgumentMatchers.eq(today.minusDays(5)));
+        verify(mockInitialFees, never()).ensureInitialFees(anyLong(), org.mockito.ArgumentMatchers.eq(today.minusDays(10)));
+    }
+
+    @Test
+    void addingMemberOrUpdatingResidenceStatusDoesNotReInvokeInitialFeeService() {
+        LocalDate today = LocalDate.of(2026, 6, 15);
+        Clock pinnedClock = Clock.fixed(Instant.parse("2026-06-15T03:00:00Z"), ZoneId.of("Asia/Ho_Chi_Minh"));
+        householdService = new HouseholdService(apartmentRepository, residentRepository, householdRepository,
+                householdMemberRepository, representativeHistoryRepository, pinnedClock);
+        ReflectionTestUtils.setField(householdService, "entityManager", entityManager);
+        InitialFeeService mockInitialFees = org.mockito.Mockito.mock(InitialFeeService.class);
+        ReflectionTestUtils.setField(householdService, "initialFeeService", mockInitialFees);
+
+        Apartment apt = apartment(7L);
+        Household existing = household(30L, apt, today.minusDays(5));
+        existing.setInitialFeeStatus(InitialFeeStatus.COMPLETED);
+        Resident newMember = resident(15L);
+        when(householdRepository.findById(30L)).thenReturn(Optional.of(existing));
+        when(apartmentRepository.findById(7L)).thenReturn(Optional.of(apt));
+        when(householdRepository.findByIdForUpdate(30L)).thenReturn(Optional.of(existing));
+        when(residentRepository.findById(15L)).thenReturn(Optional.of(newMember));
+        when(householdMemberRepository.countOverlappingMemberships(15L, today, null)).thenReturn(0L);
+        when(householdMemberRepository.save(any(HouseholdMember.class))).thenAnswer(inv -> {
+            HouseholdMember m = inv.getArgument(0);
+            m.setId(55L);
+            return m;
+        });
+
+        HouseholdMember added = householdService.addMember(30L, 15L, today, null, ResidenceType.TAMTRU, null);
+        when(householdMemberRepository.findByIdWithResident(55L)).thenReturn(Optional.of(added));
+        householdService.updateCurrentResidenceStatus(55L, ResidenceType.TAMTRU, PresenceStatus.TAMVANG);
+
+        assertEquals(InitialFeeStatus.COMPLETED, existing.getInitialFeeStatus());
+        verify(mockInitialFees, never()).ensureInitialFees(anyLong(), any(LocalDate.class));
     }
 
     private static Apartment apartment(Long id) {

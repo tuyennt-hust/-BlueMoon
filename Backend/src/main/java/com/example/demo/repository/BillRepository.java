@@ -4,8 +4,10 @@ import com.example.demo.entity.Bill;
 import com.example.demo.enums.BillStatus;
 import com.example.demo.enums.BillType;
 import jakarta.transaction.Transactional;
+import jakarta.persistence.LockModeType;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
@@ -17,6 +19,20 @@ import java.util.Set;
 
 @Repository
 public interface BillRepository extends JpaRepository<Bill, Long>, JpaSpecificationExecutor<Bill> {
+    List<Bill> findByHouseholdId(Long householdId);
+    List<Bill> findByHouseholdIdAndApartmentNumber(Long householdId, String apartmentNumber);
+    List<Bill> findByApartmentNumber(String apartmentNumber);
+
+    boolean existsByHouseholdIdAndCampaignId(Long householdId, String campaignId);
+
+    boolean existsByIssueApartmentIdAndBillingPeriodAndFeeCode(Long apartmentId, String billingPeriod, String feeCode);
+
+    java.util.Optional<Bill> findByIssueApartmentIdAndBillingPeriodAndFeeCode(Long apartmentId, String billingPeriod, String feeCode);
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT b FROM Bill b WHERE b.id = :id")
+    java.util.Optional<Bill> findByIdForUpdate(@Param("id") Long id);
+
     Set<Bill> findByIdIn(Set<Long> billIds);
     
     List<Bill> findByStatus(BillStatus status);
@@ -82,14 +98,12 @@ public interface BillRepository extends JpaRepository<Bill, Long>, JpaSpecificat
 
     @Modifying
     @Transactional
-    @Query("UPDATE Bill b SET b.apartmentNumber = :apartmentNumber, b.billType = :billType, b.amount = :amount, b.dueDate = :dueDate, b.description = :description, b.status = :status WHERE b.id = :id")
+    @Query("UPDATE Bill b SET b.billType = :billType, b.amount = :amount, b.dueDate = :dueDate, b.description = :description WHERE b.id = :id")
     void updateBill(@Param("id") Long id,
-                    @Param("apartmentNumber") String apartmentNumber,
                     @Param("billType") BillType billType,
                     @Param("amount") Double amount,
                     @Param("dueDate") LocalDate dueDate,
-                    @Param("description") String description,
-                    @Param("status") BillStatus status);
+                    @Param("description") String description);
 
     @Modifying
     @Transactional
@@ -126,6 +140,9 @@ public interface BillRepository extends JpaRepository<Bill, Long>, JpaSpecificat
         @Param("toDueDate") LocalDate toDueDate
     );
     
-    @Query("SELECT b FROM Bill b WHERE b.dueDate < :dueDate AND b.status = :status")
-    List<Bill> findBillsWithDueDateApproaching(@Param("dueDate") LocalDate dueDate, @Param("status") BillStatus status);
+    @Query("SELECT b FROM Bill b WHERE b.dueDate >= :fromDate AND b.dueDate <= :toDate AND b.status = :status")
+    List<Bill> findBillsWithDueDateApproaching(
+            @Param("fromDate") LocalDate fromDate,
+            @Param("toDate") LocalDate toDate,
+            @Param("status") BillStatus status);
 }

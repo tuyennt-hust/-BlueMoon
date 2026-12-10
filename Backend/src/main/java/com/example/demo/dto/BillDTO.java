@@ -1,5 +1,6 @@
 package com.example.demo.dto;
 
+import java.time.YearMonth;
 import com.example.demo.enums.BillType;
 import com.example.demo.validation.ApartmentExists;
 import com.example.demo.validation.ApartmentsExists;
@@ -17,6 +18,11 @@ import java.time.LocalDate;
 @AllArgsConstructor
 @ToString
 public class BillDTO {
+    private YearMonth billingPeriod;
+    private Long householdId;
+    private String campaignId;
+    private boolean participationConfirmed;
+
     @NotNull(message = "Số căn hộ không được để trống")
     @ApartmentExists(message = "Số căn hộ không tồn tại trong hệ thống")
     private String apartmentNumber;
@@ -35,4 +41,12 @@ public class BillDTO {
     @NotNull(message = "Hạn đóng không được để trống")
     @Future(message = "Ngày hạn đóng phải là ngày trong tương lai")
     private LocalDate dueDate;
+
+    public BillDTO(String apartmentNumber, BillType billType, String description, Double amount, LocalDate dueDate) {
+        this.apartmentNumber = apartmentNumber;
+        this.billType = billType;
+        this.description = description;
+        this.amount = amount;
+        this.dueDate = dueDate;
+    }
 }

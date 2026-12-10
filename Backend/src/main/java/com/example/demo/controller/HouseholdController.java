@@ -172,7 +172,8 @@ public class HouseholdController {
                 household.getApartment().getId(),
                 household.getOccupancyType(),
                 household.getStartDate(),
-                household.getEndDate());
+                household.getEndDate(),
+                household.getInitialFeeStatus());
     }
 
     private HouseholdMemberResponse toMemberResponse(HouseholdMember member) {
