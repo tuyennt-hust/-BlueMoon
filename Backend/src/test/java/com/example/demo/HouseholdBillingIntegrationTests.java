@@ -922,7 +922,10 @@ class HouseholdBillingIntegrationTests {
                 assertThat(pendingInitialFees.findByHouseholdIdAndBillingPeriodAndFeeCode(hhMoved, periodText, "QL"))
                         .isPresent()
                         .get()
-                        .satisfies(p -> assertThat(p.getStatus()).isEqualTo(PendingInitialFeeStatus.SKIPPED));
+                        .satisfies(p -> assertThat(p.getStatus()).isEqualTo(PendingInitialFeeStatus.NEEDS_REVIEW));
+
+                assertThat(householdRows.findById(hhMoved).orElseThrow().getInitialFeeStatus())
+                        .isEqualTo(InitialFeeStatus.NEEDS_REVIEW);
 
                 assertThat(bills.findByIssueApartmentIdAndBillingPeriodAndFeeCode(aptCancelled.getId(), periodText, "QL"))
                         .isEmpty();
@@ -1072,6 +1075,50 @@ class HouseholdBillingIntegrationTests {
             assertThat(householdRows.findById(hhScheduled).orElseThrow().getInitialFeeStatus())
                     .isEqualTo(InitialFeeStatus.PENDING);
 
+            // [P1 #2] Household starting May 01 whose pending fee requests carry effectiveFrom = May 20:
+            // synchronizing on May 10 (even after campaigns open) must preserve May 20 and not issue bills early.
+            Apartment aptDeferredFee = apartment();
+            aptDeferredFee.setArea(48.0);
+            apartments.saveAndFlush(aptDeferredFee);
+            long hhDeferredFee = households.createHouseholdWithHead(
+                    aptDeferredFee.getId(), resident().getId(), period.atDay(1), PERMANENT, null,
+                    HouseholdOccupancyType.OWNER_OCCUPIED).getId();
+            sql.update("UPDATE pending_initial_fee_requests SET effective_from = ? WHERE household_id = ?",
+                    java.sql.Date.valueOf(period.atDay(20)), hhDeferredFee);
+
+            // [P1 #1] Household already has DV bill, while QL pending request has invalid effectiveFrom (< startDate):
+            // after retry across both QL and DV campaigns, Household must persist NEEDS_REVIEW (never stuck PENDING).
+            Apartment aptInvalidPending = apartment();
+            aptInvalidPending.setArea(52.0);
+            apartments.saveAndFlush(aptInvalidPending);
+            long hhInvalidPending = households.createHouseholdWithHead(
+                    aptInvalidPending.getId(), resident().getId(), period.atDay(5), PERMANENT, null,
+                    HouseholdOccupancyType.OWNER_OCCUPIED).getId();
+            Bill manualDv = new Bill();
+            manualDv.setApartmentNumber(aptInvalidPending.getApartmentNumber());
+            manualDv.setIssueApartmentId(aptInvalidPending.getId());
+            manualDv.setBillingPeriod(periodText);
+            manualDv.setFeeCode("DV");
+            manualDv.setHouseholdId(hhInvalidPending);
+            manualDv.setBillType(BillType.SERVICE_COST);
+            manualDv.setAmount(300_000d);
+            manualDv.setDueDate(period.atDay(28));
+            manualDv.setStatus(BillStatus.UNPAID);
+            bills.saveAndFlush(manualDv);
+            var invalidRowHh = householdRows.findById(hhInvalidPending).orElseThrow();
+            invalidRowHh.setStartDate(period.atDay(8));
+            householdRows.saveAndFlush(invalidRowHh);
+
+            // [P2] Legacy household with initial_fee_status = NULL and occupancy_type = NULL that still has WAITING_FOR_PERIOD rows:
+            // opening campaigns retries and issues bills normally while keeping initial_fee_status == NULL.
+            Apartment aptLegacyNull = apartment();
+            aptLegacyNull.setArea(64.0);
+            apartments.saveAndFlush(aptLegacyNull);
+            long hhLegacyNull = households.createHouseholdWithHead(
+                    aptLegacyNull.getId(), resident().getId(), period.atDay(2), PERMANENT, null,
+                    HouseholdOccupancyType.OWNER_OCCUPIED).getId();
+            sql.update("UPDATE households SET initial_fee_status = NULL, occupancy_type = NULL WHERE id = ?", hhLegacyNull);
+
             // 3) Opening ONLY QL campaign retries QL for hhOwner, but DV is still waiting -> hhOwner stays PENDING
             String suffix = UUID.randomUUID().toString().substring(0, 8);
             qlCampaignId = feeCampaigns.createCampaign(
@@ -1081,6 +1128,15 @@ class HouseholdBillingIntegrationTests {
                     .isPresent();
             assertThat(householdRows.findById(hhOwner).orElseThrow().getInitialFeeStatus())
                     .isEqualTo(InitialFeeStatus.PENDING);
+            assertThat(pendingInitialFees.findByHouseholdIdAndBillingPeriodAndFeeCode(hhInvalidPending, periodText, "QL"))
+                    .isPresent()
+                    .get()
+                    .satisfies(p -> assertThat(p.getStatus()).isEqualTo(PendingInitialFeeStatus.NEEDS_REVIEW));
+            assertThat(householdRows.findById(hhInvalidPending).orElseThrow().getInitialFeeStatus())
+                    .isEqualTo(InitialFeeStatus.NEEDS_REVIEW);
+            assertThat(bills.findByIssueApartmentIdAndBillingPeriodAndFeeCode(aptLegacyNull.getId(), periodText, "QL"))
+                    .isPresent();
+            assertThat(householdRows.findById(hhLegacyNull).orElseThrow().getInitialFeeStatus()).isNull();
 
             // 4) Opening DV campaign completes all applicable fees for hhOwner -> Household transitions to COMPLETED!
             dvCampaignId = feeCampaigns.createCampaign(
@@ -1090,9 +1146,24 @@ class HouseholdBillingIntegrationTests {
                     .isPresent();
             assertThat(householdRows.findById(hhOwner).orElseThrow().getInitialFeeStatus())
                     .isEqualTo(InitialFeeStatus.COMPLETED);
+            assertThat(householdRows.findById(hhInvalidPending).orElseThrow().getInitialFeeStatus())
+                    .isEqualTo(InitialFeeStatus.NEEDS_REVIEW);
+            assertThat(bills.findByIssueApartmentIdAndBillingPeriodAndFeeCode(aptLegacyNull.getId(), periodText, "DV"))
+                    .isPresent();
+            assertThat(householdRows.findById(hhLegacyNull).orElseThrow().getInitialFeeStatus()).isNull();
             mvc.perform(get(historyPath).servletPath(historyPath).header("Authorization", admin))
                     .andExpect(status().isOk())
                     .andExpect(jsonPath("$[0].initialFeeStatus").value("COMPLETED"));
+
+            // Running synchronizeApartmentStatuses on May 10 while QL & DV campaigns are OPEN still respects stored May 20 on hhDeferredFee
+            households.synchronizeApartmentStatuses(period.atDay(10));
+            assertThat(bills.findByApartmentNumber(aptDeferredFee.getApartmentNumber())).isEmpty();
+            assertThat(pendingInitialFees.findByHouseholdIdAndBillingPeriodAndFeeCode(hhDeferredFee, periodText, "QL"))
+                    .isPresent()
+                    .get()
+                    .satisfies(p -> assertThat(p.getEffectiveFrom()).isEqualTo(period.atDay(20)));
+            assertThat(householdRows.findById(hhDeferredFee).orElseThrow().getInitialFeeStatus())
+                    .isEqualTo(InitialFeeStatus.PENDING);
 
             // hhScheduled (May 20) still has 0 bills and stays PENDING on May 10 (R13)
             assertThat(bills.findByApartmentNumber(aptScheduled.getApartmentNumber())).isEmpty();
@@ -1125,9 +1196,15 @@ class HouseholdBillingIntegrationTests {
             assertThat(bills.findByApartmentNumber(aptScheduled.getApartmentNumber())).hasSize(2);
             assertThat(householdRows.findById(hhScheduled).orElseThrow().getInitialFeeStatus())
                     .isEqualTo(InitialFeeStatus.COMPLETED);
+            assertThat(bills.findByApartmentNumber(aptDeferredFee.getApartmentNumber())).hasSize(2);
+            assertThat(householdRows.findById(hhDeferredFee).orElseThrow().getInitialFeeStatus())
+                    .isEqualTo(InitialFeeStatus.COMPLETED);
             assertThat(bills.findByApartmentNumber(aptRental.getApartmentNumber())).hasSize(2);
             assertThat(householdRows.findById(hhRental).orElseThrow().getInitialFeeStatus())
                     .isEqualTo(InitialFeeStatus.NEEDS_REVIEW);
+            assertThat(householdRows.findById(hhInvalidPending).orElseThrow().getInitialFeeStatus())
+                    .isEqualTo(InitialFeeStatus.NEEDS_REVIEW);
+            assertThat(householdRows.findById(hhLegacyNull).orElseThrow().getInitialFeeStatus()).isNull();
         } finally {
             if (qlCampaignId != null) {
                 feeCampaigns.closeCampaign(qlCampaignId);

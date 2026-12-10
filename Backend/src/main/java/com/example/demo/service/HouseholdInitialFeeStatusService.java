@@ -67,7 +67,16 @@ public class HouseholdInitialFeeStatusService {
     }
 
     public InitialFeeStatus aggregate(Household household, InitialFeeResult result) {
-        return aggregate(result, resolveOccupancy(household));
+        InitialFeeStatus aggregated = aggregate(result, resolveOccupancy(household));
+        if (aggregated != InitialFeeStatus.NEEDS_REVIEW
+                && household != null
+                && household.getId() != null
+                && pendingRequestRepository != null
+                && pendingRequestRepository.existsByHouseholdIdAndStatus(
+                        household.getId(), PendingInitialFeeStatus.NEEDS_REVIEW)) {
+            return InitialFeeStatus.NEEDS_REVIEW;
+        }
+        return aggregated;
     }
 
     public static InitialFeeStatus aggregate(InitialFeeResult result, Optional<String> resolvedOccupancy) {
@@ -143,6 +152,9 @@ public class HouseholdInitialFeeStatusService {
         }
 
         Household household = householdOpt.get();
+        if (household.getInitialFeeStatus() == null) {
+            return Optional.empty();
+        }
         Apartment apartment = household.getApartment();
         if (apartment == null || apartment.getId() == null
                 || household.getStartDate() == null
@@ -151,6 +163,10 @@ public class HouseholdInitialFeeStatusService {
         }
 
         LocalDate today = LocalDate.now(effectiveClock);
+        if (pendingRequestRepository.existsByHouseholdIdAndStatusAndBillingPeriodNot(
+                householdId, PendingInitialFeeStatus.NEEDS_REVIEW, YearMonth.from(household.getStartDate()).toString())) {
+            return Optional.of(updateIfChanged(household, InitialFeeStatus.NEEDS_REVIEW));
+        }
         if (household.getStartDate().isAfter(today)) {
             return Optional.of(updateIfChanged(household, InitialFeeStatus.PENDING));
         }

@@ -18,6 +18,11 @@ public interface PendingInitialFeeRequestRepository extends JpaRepository<Pendin
 
     List<PendingInitialFeeRequest> findByStatusOrderByIdAsc(PendingInitialFeeStatus status);
 
+    boolean existsByHouseholdIdAndStatus(Long householdId, PendingInitialFeeStatus status);
+
+    boolean existsByHouseholdIdAndStatusAndBillingPeriodNot(
+            Long householdId, PendingInitialFeeStatus status, String billingPeriod);
+
     List<PendingInitialFeeRequest> findByHouseholdId(Long householdId);
 
     List<PendingInitialFeeRequest> findByHouseholdIdAndBillingPeriod(Long householdId, String billingPeriod);
