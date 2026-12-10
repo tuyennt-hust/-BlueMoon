@@ -17,8 +17,9 @@ import {
     useColorModeValue,
   } from '@chakra-ui/react';
   import { useState, useEffect } from 'react';
-  import { WarningIcon } from '@chakra-ui/icons'; 
-  
+  import { WarningIcon } from '@chakra-ui/icons';
+  import { feeCampaignApi } from './billingApi';
+
   const BillModal = ({ isOpen, onClose, mode, userData, onSubmit, error }) => {
     const tomorrow = new Date();
     tomorrow.setDate(tomorrow.getDate() + 1);
@@ -33,7 +34,6 @@ import {
       ...(mode !== 'non' ? { dueDate: '' } : {}), 
     });
     useEffect(() => {
-      console.log("userData in useEffect:", userData); // Kiểm tra dữ liệu truyền vào
       if (mode === 'edit' || mode === 'view') {
         setFormData(userData);
       } else {
@@ -50,7 +50,50 @@ import {
         });
       }
     }, [mode, userData, isOpen]);
-  
+
+    const isContributionCreate = Boolean(isOpen && mode === 'create' && formData?.billType === 'CONTRIBUTION');
+    const [contributionCampaigns, setContributionCampaigns] = useState({ loading: false, error: '', items: [] });
+
+    useEffect(() => {
+      if (!isContributionCreate) return undefined;
+      // Gợi ý đợt đóng góp tự nguyện đang mở; vẫn cho nhập mã trực tiếp khi API lỗi hoặc chưa có dữ liệu.
+      let cancelled = false;
+      setContributionCampaigns({ loading: true, error: '', items: [] });
+      feeCampaignApi
+        .list({ status: 'OPEN' })
+        .then((data) => {
+          if (cancelled) return;
+          const items = Array.isArray(data)
+            ? data.filter((c) => c && c.mandatory === false && c.status === 'OPEN')
+            : [];
+          setContributionCampaigns({ loading: false, error: '', items });
+        })
+        .catch(() => {
+          if (cancelled) return;
+          setContributionCampaigns({
+            loading: false,
+            error: 'Không tải được danh sách đợt đóng góp; vẫn có thể nhập mã trực tiếp.',
+            items: [],
+          });
+        });
+      return () => {
+        cancelled = true;
+      };
+    }, [isContributionCreate]);
+
+    const handlePickCampaign = (e) => {
+      const code = e.target.value;
+      if (!code) return;
+      const campaign = contributionCampaigns.items.find((c) => c.campaignCode === code);
+      setFormData((prev) => ({
+        ...prev,
+        campaignId: code,
+        // Chỉ gợi ý số tiền/nội dung khi người dùng chưa nhập.
+        amount: prev.amount === '' || prev.amount == null ? (campaign?.defaultAmount ?? '') : prev.amount,
+        description: prev.description ? prev.description : (campaign?.name ?? ''),
+      }));
+    };
+
     const handleChange = (e) => {
       const { name, value } = e.target;
       setFormData((prev) => ({ ...prev, [name]: value }));
@@ -85,6 +128,27 @@ import {
             )}
             {mode === 'create' && formData.billType === 'CONTRIBUTION' && (
               <Box mb="3">
+                <FormControl mb="2">
+                  <FormLabel>Chọn nhanh đợt đóng góp tự nguyện đang mở</FormLabel>
+                  <Select
+                    placeholder={contributionCampaigns.loading ? 'Đang tải đợt đóng góp…' : '— Chọn đợt (hoặc nhập mã bên dưới) —'}
+                    value={contributionCampaigns.items.some((c) => c.campaignCode === formData.campaignId) ? formData.campaignId : ''}
+                    onChange={handlePickCampaign}
+                    isDisabled={contributionCampaigns.loading || contributionCampaigns.items.length === 0}
+                  >
+                    {contributionCampaigns.items.map((c) => (
+                      <option key={c.id ?? c.campaignCode} value={c.campaignCode}>
+                        {c.campaignCode} — {c.name} ({c.billingPeriod})
+                      </option>
+                    ))}
+                  </Select>
+                  {contributionCampaigns.error && (
+                    <Text fontSize="xs" color="orange.500" mt="1">{contributionCampaigns.error}</Text>
+                  )}
+                  {!contributionCampaigns.loading && !contributionCampaigns.error && contributionCampaigns.items.length === 0 && (
+                    <Text fontSize="xs" color="gray.500" mt="1">Chưa có đợt đóng góp tự nguyện nào đang mở; có thể nhập mã trực tiếp.</Text>
+                  )}
+                </FormControl>
                 <FormLabel>Mã đợt đóng góp<Input name="campaignId" value={formData.campaignId || ''} required pattern="[A-Za-z0-9_-]{1,64}" onChange={handleChange}/></FormLabel>
                 <FormLabel>ID hộ tham gia<Input name="householdId" type="number" min="1" value={formData.householdId || ''} required onChange={handleChange}/></FormLabel>
                 <label><input type="checkbox" required checked={!!formData.participationConfirmed}

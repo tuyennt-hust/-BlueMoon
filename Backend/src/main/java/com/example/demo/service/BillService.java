@@ -37,8 +37,9 @@ import com.example.demo.repository.ResidentRepository;
 @Service
 public class BillService {
     private static final ZoneId DEFAULT_ZONE = ZoneId.of("Asia/Ho_Chi_Minh");
-    static final String BILL_PAYMENT_NOTIFICATION_ROUTE_TEMPLATE = "/bills/%d/payment";
-    static final String APARTMENT_DETAIL_NOTIFICATION_ROUTE = "/user/apartment-detail";
+    // D01 (TV5 duyệt 10/12): mọi thông báo của một hóa đơn (phát hành, nhắc hạn, xác nhận thanh toán)
+    // trỏ về trang thanh toán /user/payment; TV4 đọc billId. Quyền sở hữu và trạng thái do API thanh toán kiểm tra.
+    static final String BILL_PAYMENT_NOTIFICATION_ROUTE_TEMPLATE = "/user/payment?billId=%d";
 
     @Autowired(required = false)
     private Clock clock;
@@ -712,7 +713,7 @@ public class BillService {
                     resident.getId(),
                     notificationMessage,
                     "Bill: " + bill.getDescription(),
-                    APARTMENT_DETAIL_NOTIFICATION_ROUTE
+                    String.format(BILL_PAYMENT_NOTIFICATION_ROUTE_TEMPLATE, bill.getId())
             );
         }
     }
