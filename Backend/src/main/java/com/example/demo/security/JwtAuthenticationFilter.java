@@ -78,6 +78,11 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
         }
 
         String grantedRole = normalizeRole(account.getRole());
+        if (grantedRole == null) {
+            SecurityContextHolder.clearContext();
+            response.sendError(HttpServletResponse.SC_FORBIDDEN, "Insufficient permissions");
+            return false;
+        }
         if (account.isResidentAccessRestricted()) {
             if (account.getResidentId() == null) {
                 SecurityContextHolder.clearContext();
@@ -102,7 +107,6 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
                         "This account can only access its outstanding legacy bills");
                 return false;
             }
-            grantedRole = "ROLE_LEGACY_BILL_ONLY";
         }
 
         org.springframework.security.core.userdetails.User principal =
@@ -118,7 +122,9 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
         if (role == null || role.isBlank()) {
             return "ROLE_USER";
         }
-        return role.startsWith("ROLE_") ? role : "ROLE_" + role;
+        String normalized = role.startsWith("ROLE_") ? role : "ROLE_" + role;
+        return "ROLE_ADMIN".equals(normalized) || "ROLE_USER".equals(normalized)
+                ? normalized : null;
     }
 
     private boolean isAllowedRestrictedBillRequest(HttpServletRequest request) {

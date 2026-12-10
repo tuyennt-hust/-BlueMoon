@@ -1,5 +1,13 @@
 # Nhật ký công việc BlueMoon
 
+### 2026-12-10 — AUTH-R07/R08/R09, TV1 phối hợp TV5
+
+- Chốt API login: thành công `200` trả JSON `{token}`, sai thông tin `401/AUTH_INVALID_CREDENTIALS`, tài khoản vô hiệu hóa `403/AUTH_ACCOUNT_DISABLED` chỉ sau khi xác minh đúng mật khẩu, lỗi hệ thống `500/AUTH_SYSTEM_ERROR`; role chỉ có `ROLE_ADMIN` và `ROLE_USER`. TV5 còn review contract.
+- Backend: `AuthController` không phân biệt tài khoản không tồn tại với mật khẩu sai, không lộ trạng thái tài khoản vô hiệu hóa, trả JWT trong JSON; `GlobalExceptionHandler` dùng mã/message cố định; `JwtAuthenticationFilter` không gán role `ROLE_LEGACY_BILL_ONLY`.
+- Frontend: kiểm tra `exp` và role trước khi ghi `localStorage`, xóa token hỏng/hết hạn/sai role; `AuthGuard` chặn `ROLE_USER` vào route admin và không redirect lặp.
+- Test: `AuthControllerTest`, `JwtAuthenticationFilterTest` và `GlobalExceptionHandlerTest` PASS với `\.\mvnw.cmd -q '-Dtest=AuthControllerTest,JwtAuthenticationFilterTest,GlobalExceptionHandlerTest' test` (12 tests). Frontend `AuthGuard.test.js` PASS 4/4; `npm.cmd run build` PASS WITH WARNINGS do các warning ESLint có sẵn. `git diff --check` PASS.
+- Còn chờ: TV1 rà diff cuối; TV5 review `API_CONTRACT.md`, test tích hợp và xác nhận tương thích các consumer login.
+
 ## Trạng thái hiện tại
 
 Giai đoạn hoàn thiện các luồng nghiệp vụ chính. Baseline chạy local ngày 04/12/2026 tại `cc5b9e3` và được ghi trong [báo cáo INT-02B](BASELINE_TEST_REPORT.md). Các ca kiểm thử còn lại được theo dõi theo [kế hoạch kiểm thử](TEST_PLAN.md). [API contract](API_CONTRACT.md) và [ERD](ERD.md) còn DRAFT, chờ các thành viên phụ trách duyệt.

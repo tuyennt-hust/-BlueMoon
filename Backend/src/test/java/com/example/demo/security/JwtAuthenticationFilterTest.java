@@ -52,7 +52,7 @@ class JwtAuthenticationFilterTest {
 
         assertEquals(200, response.getStatus());
         assertTrue(SecurityContextHolder.getContext().getAuthentication().getAuthorities().stream()
-                .anyMatch(authority -> "ROLE_LEGACY_BILL_ONLY".equals(authority.getAuthority())));
+                .anyMatch(authority -> "ROLE_USER".equals(authority.getAuthority())));
         verify(filterChain).doFilter(request, response);
     }
 

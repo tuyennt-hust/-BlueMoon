@@ -55,10 +55,22 @@ import { RiEyeCloseLine } from "react-icons/ri";
 // 🔹 Function to check if token is expired
 const isTokenExpired = (token) => {
   try {
-    const payload = JSON.parse(atob(token.split(".")[1])); // Decode payload from JWT
-    return payload.exp * 1000 < Date.now(); // Compare expiration time with current time
+    const payload = jwtDecode(token);
+    return typeof payload.exp !== "number" || payload.exp * 1000 <= Date.now();
   } catch (e) {
     return true; // Invalid token => consider as expired
+  }
+};
+
+const getValidTokenPayload = (token) => {
+  if (!token || isTokenExpired(token)) {
+    return null;
+  }
+  try {
+    const payload = jwtDecode(token);
+    return payload.role === "ROLE_ADMIN" || payload.role === "ROLE_USER" ? payload : null;
+  } catch (e) {
+    return null;
   }
 };
 
@@ -92,9 +104,9 @@ function SignIn() {
 
   useEffect(() => {
     const token = localStorage.getItem("token");
-    if (token && !isTokenExpired(token)) {
-      try {
-        const tokenPayload = jwtDecode(token);
+    if (token) {
+      const tokenPayload = getValidTokenPayload(token);
+      if (tokenPayload) {
 
         toast({
           title: "You are logged in before!",
@@ -112,8 +124,8 @@ function SignIn() {
             navigate("/user/profile");
           }
         }, 2000);
-      } catch {
-        localStorage.removeItem("token"); // Remove token if error
+      } else {
+        localStorage.removeItem("token");
       }
     }
   }, [navigate, toast]);
@@ -143,24 +155,28 @@ function SignIn() {
       try {
         data = JSON.parse(rawData);
       } catch (jsonError) {
-        data = { token: rawData };
+        data = null;
       }
 
       if (!response.ok) {
-        if (response.status === 401 || data.code === "AUTH_INVALID_CREDENTIALS") {
+        if (response.status === 401 || data?.code === "AUTH_INVALID_CREDENTIALS") {
           throw new Error("Username or password is incorrect.");
         }
-        throw new Error(data.message || "Unable to sign in.");
+        throw new Error(data?.message || "Unable to sign in.");
       }
 
-      if (!data.token) {
-        throw new Error("Token does not exist in server response");
+      if (!data || typeof data.token !== "string") {
+        throw new Error("Invalid authentication response.");
+      }
+
+      const tokenPayload = getValidTokenPayload(data.token);
+      if (!tokenPayload) {
+        throw new Error("Invalid or expired token.");
       }
 
       localStorage.setItem("token", data.token);
 
       try {
-        const tokenPayload = jwtDecode(data.token);
         // 🔹 Hiển thị thông báo thành công
         toast({
           title: "Login succesful!",

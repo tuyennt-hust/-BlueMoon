@@ -4,7 +4,11 @@
 
 ## Quy ước lỗi đăng nhập — đã thống nhất TV1/TV5
 
-`POST /api/auth/login` trả `200` và JWT khi đăng nhập hợp lệ. Khi username hoặc password không hợp lệ, API trả `401 Unauthorized` với JSON `{"code":"AUTH_INVALID_CREDENTIALS","message":"Invalid username or password"}`. Không phân biệt tài khoản không tồn tại với password sai. Frontend hiển thị thông báo chung và không ghi username, password, request body, token/JWT, Authorization header, raw response hoặc parsed response chứa thông tin xác thực vào console/log.
+`POST /api/auth/login` trả `200 OK`, `Content-Type: application/json` và JSON `{\"token\":\"<JWT>\"}` khi đăng nhập hợp lệ. Khi username hoặc password không hợp lệ, API trả `401 Unauthorized` với JSON `{\"code\":\"AUTH_INVALID_CREDENTIALS\",\"message\":\"Invalid username or password\"}`. Không phân biệt tài khoản không tồn tại với password sai.
+
+Tài khoản bị vô hiệu hóa chỉ trả `403 Forbidden` với `{\"code\":\"AUTH_ACCOUNT_DISABLED\",\"message\":\"Account is disabled\"}` sau khi đã xác minh đúng mật khẩu; nếu mật khẩu không đúng thì vẫn trả lỗi `401` chung. Lỗi hệ thống xác thực trả `500 Internal Server Error` với `{\"code\":\"AUTH_SYSTEM_ERROR\",\"message\":\"Authentication service error\"}`. Chỉ dùng `503 Service Unavailable` khi xác định dịch vụ xác thực hoặc database tạm thời không khả dụng. Không trả exception message, stack trace hoặc thông tin hệ thống cho client.
+
+Role hợp lệ chỉ gồm `ROLE_ADMIN` và `ROLE_USER` (giá trị database tương ứng là `ADMIN` và `USER`). `residentAccessRestricted` và điều kiện nghiệp vụ quản lý quyền truy cập hóa đơn cũ; không tạo role bổ sung. Frontend đọc token từ `response.token` và không ghi dữ liệu xác thực vào console/log.
 
 ## API hiện thấy trong mã
 
