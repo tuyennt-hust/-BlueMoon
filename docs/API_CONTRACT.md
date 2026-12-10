@@ -45,6 +45,24 @@ Rà thêm khi tích hợp các luồng cũ gồm `GET /admin/home`, `GET/POST /a
 | Thanh toán cư dân | `POST /api/payments/process` nằm ở handler chưa nối từ modal. Matcher `/api/webhook/sepay` xuất hiện ở security | TV4, TV3, TV1, TV5 |
 | Navbar và thông báo theo lô | `/api/notifications/check`, `/api/notifications/mark-as-read`, `/api/notifications/mark-as-read/{id}`, `/api/notifications/delete/{id}`, `POST /api/admin/users/batch/notify` | TV5, TV1, TV2 |
 
+## Thanh toán — quy ước nhóm đã chốt Giai đoạn 2
+
+Phần này ghi quyết định nhóm cung cấp ngày 2026-12-07. Contract tổng thể vẫn là **DRAFT** vì các module khác và payload/response chi tiết chưa được duyệt.
+
+| Method / URL | Auth | Hợp đồng nghiệp vụ |
+|---|---|---|
+| `POST /api/webhook/sepay` | JWT không bắt buộc; bắt buộc `Authorization: Apikey <API_KEY>` | SePay webhook. API key lấy từ `SEPAY_WEBHOOK_API_KEY`, mapping cấu hình `sepay.webhook-api-key`. Xác thực tại code webhook; URL đã có `permitAll()` trong `HomeSecurity`. Giao dịch lặp theo unique `(provider, provider_transaction_id)` không được ghi nhận/cập nhật bill/gửi thông báo lần hai. |
+| `POST /api/payments/bills/{billId}/checkout` | User đăng nhập, quyền theo bill/căn hộ phía backend | Tạo giao dịch `PENDING`, trả thông tin bill, reference và QR. Reference tái sử dụng nguyên `Bill.paymentReferenceCode` dạng `RF` + ID bill + `yyyyMMddHHmmss`; không tự sinh mã khác. |
+| `GET /api/payments/transactions/{id}` | User thuộc phạm vi bill hoặc admin | Poll trạng thái giao dịch; response không tiết lộ giao dịch của hộ khác. |
+| `GET /api/payments/history` | User theo phạm vi trách nhiệm hoặc admin | Lịch sử hỗ trợ lọc kỳ/khoảng thời gian và phân trang. Admin xem tất cả; chủ hộ hiện tại xem phạm vi trách nhiệm; chủ hộ cũ xem/trả công nợ cũ thuộc mình; thành viên thường không mặc định xem toàn bộ lịch sử hộ. Backend tự suy ra phạm vi, không tin số căn hộ client gửi. |
+| `GET /api/admin/payments/statistics` | `ROLE_ADMIN` | Mặc định tháng hiện tại; cho phép kỳ/khoảng thời gian/toàn bộ. Trả tổng phải thu (trừ bill hủy), đã thu (`SUCCESS` của `CASH` + `SEPAY`), còn phải thu và tỷ lệ thu. Tách thống kê theo kỳ bill với dòng tiền theo thời điểm giao dịch. |
+
+`payment_transactions` dùng các trường `id`, `bill_id`, `provider` (`SEPAY`/`CASH`), `provider_transaction_id`, `amount` (`BIGINT`/Java `Long`), `status` (`PENDING`/`SUCCESS`/`FAILED`), `transaction_time`, `created_at`; `UNIQUE(provider, provider_transaction_id)`. Bill hiện có `Double amount`, nên đối soát tạm thời theo số VND nguyên (`Math.round`) cho tới khi TV3 xác nhận chuẩn hóa.
+
+Payload webhook chi tiết cần được đối chiếu với cấu hình SePay đang dùng. Tối thiểu backend phải trích được ID giao dịch nhà cung cấp, nội dung chuyển khoản, số tiền, loại giao dịch và thời điểm; chỉ giao dịch tiền vào có reference khớp và số tiền khớp mới được gạch nợ. Việc xác nhận thủ công cần ghi `provider=CASH`; TV3 phối hợp bổ sung phương thức thanh toán vào luồng `confirmPayment`.
+
+**Điều kiện triển khai quyền cư dân:** entity hiện tại chưa biểu diễn chủ hộ/thành viên hoặc lịch sử cư trú. Các API checkout, lịch sử và poll từ tài khoản cư dân cần trả `409 Conflict` cho tới khi TV2 cung cấp dữ liệu quyền đã duyệt. Không lọc quyền chỉ bằng số căn hộ do client gửi. Chủ hộ cũ và thành viên thường chưa thể phân biệt bằng schema hiện có.
+
 ## Quyết định chờ duyệt
 
 ### INT-06A — Household API (DRAFT, TV2 duyệt)
@@ -57,16 +75,26 @@ Rà thêm khi tích hợp các luồng cũ gồm `GET /admin/home`, `GET/POST /a
 | `GET /api/admin/apartments/{apartmentId}/households` | `apartmentId` trên đường dẫn | Danh sách `HouseholdResponse` |
 
 - `CreateHouseholdRequest` bắt buộc có `apartmentId`, `headResidentId`, `startDate` (`LocalDate`) và `residenceType`. `previousMembershipId` và `occupancyType` là tùy chọn.
-- `HouseholdResponse` gồm `id`, `apartmentId`, `occupancyType`, `startDate`, `endDate`.
+- `HouseholdResponse` gồm `id`, `apartmentId`, `occupancyType`, `startDate`, `endDate`, `initialFeeStatus` (`PENDING`, `COMPLETED`, `NEEDS_REVIEW`, hoặc `null` với bản ghi legacy chưa đối soát).
 - `residenceType` là loại cư trú của thành viên. `occupancyType` là hình thức ở của hộ, gồm `OWNER_OCCUPIED` (chủ ở) và `RENTAL` (thuê). Khi tạo hộ, thiếu `occupancyType` hoặc truyền `null` thì mặc định `OWNER_OCCUPIED`. Dữ liệu lịch sử cần đối soát riêng, không suy diễn theo mặc định của request tạo mới.
 - Các mã lỗi nghiệp vụ đã quan sát qua đối chiếu tĩnh gồm HTTP 400, 403, 404 và 409. Điều kiện và payload lỗi đầy đủ còn chờ TV2 xác nhận.
 
-### INT-06A — Tích hợp TV2–TV3 (DRAFT)
+#### Đổi chủ hộ từ hồ sơ cư dân (TV5 duyệt phần tra cứu cho TV2-FINAL-FIX)
 
-- Theo `TRANS-07` và `APT-02`, giao diện dự kiến là `InitialFeeService.ensureInitialFees(householdId, effectiveFrom)`. TV2 truyền ngày cư trú có hiệu lực khi căn chuyển từ 0 sang 1 hộ cư trú có hiệu lực.
-- Với phí bắt buộc theo căn và kỳ, khóa chống trùng DB là `apartmentId + period + feeCode`. Retry chỉ tạo hóa đơn còn thiếu và giữ nguyên hóa đơn đã có. Đóng góp tự nguyện phân biệt theo đợt. Hộ không tham gia không bị ghi công nợ bắt buộc.
-- **OPEN DECISION (TV2–TV3).** Xác định hộ chịu phí khi hai hộ lần lượt ở cùng căn trong cùng kỳ, ngày chốt phí và cách phân bổ, phí thuê giữa kỳ, phát hành muộn cho hộ đã rời đi và đối soát `occupancyType` lịch sử.
-- **DRAFT / PENDING OWNER (TV3, phối hợp TV2 và TV5).** Chờ chốt nguồn dữ liệu tham chiếu căn hộ/hộ, đơn giá và quy tắc kỳ thu. Endpoint và payload của loại khoản thu, đợt thu, tạo hóa đơn hàng loạt và truy vấn hóa đơn theo hộ cũng chờ chốt.
+- `GET /api/user/households/head-change-eligibility` trả HTTP 200 và mảng `householdId` (ví dụ `[21]` hoặc `[]`). Server lấy `residentId` theo tài khoản đang hoạt động của phiên đăng nhập, kiểm tra thành viên đang cư trú, loại chủ hộ hiện tại và hộ đã có yêu cầu `PENDING`. Tài khoản không có hồ sơ cư dân hợp lệ nhận HTTP 403.
+- `POST /api/user/households/{householdId}/head-change-requests` dùng ID từ kết quả tra cứu, không cần request body. Server kiểm tra lại trạng thái cư trú và yêu cầu đang chờ trước khi trả HTTP 201 cùng `HeadChangeRequestResponse`.
+
+### INT-06B.1 — Tích hợp TV2–TV3 `InitialFeeService` (DRAFT — TV5 đã duyệt phương án, chờ nghiệm thu tích hợp)
+
+- Giao diện tích hợp nội bộ: `InitialFeeService.ensureInitialFees(Long householdId, LocalDate effectiveFrom)`.
+  - TV2 (`HouseholdService`) kích hoạt ngay khi tạo hộ có `startDate <= today` (theo `Clock` dự án `Asia/Ho_Chi_Minh`, gồm cả lịch nhập lùi ngày), hoặc khi đồng bộ ngày hiệu lực (`synchronizeApartmentStatuses`) cho các hộ đang ở trạng thái `InitialFeeStatus.PENDING` đã tới ngày cư trú. Không gọi lại khi chỉ thêm thành viên (`addMember`), đổi trạng thái cư trú/tạm vắng hoặc sửa thông tin thông thường.
+  - TV3 (`DefaultInitialFeeService`) trả `InitialFeeResult` theo từng khoản (`CREATED`, `ALREADY_EXISTS` luôn có `billId != null`, `WAITING_FOR_PERIOD`, `NEEDS_REVIEW`, `NOT_APPLICABLE` phân biệt `GENUINELY_NOT_APPLICABLE` và `INVALID_DATA_OR_EFFECTIVE_DATE`), lưu yêu cầu chờ trong `pending_initial_fee_requests` và tự retry idempotent các khoản `WAITING_FOR_PERIOD` khi mở đợt thu bắt buộc (`QL`, `DV`).
+- Ba trạng thái tổng hợp `Household.initialFeeStatus` (`InitialFeeStatus`):
+  - `NEEDS_REVIEW`: Có ít nhất một khoản `NEEDS_REVIEW` (như khoản `THUE` của hộ `RENTAL`, hóa đơn hiện có đã `CANCELLED`, thiếu đại diện/diện tích), dữ liệu/ngày hiệu lực không hợp lệ (`INVALID_DATA_OR_EFFECTIVE_DATE`), hoặc bản ghi legacy thiếu `occupancyType` (không tự suy diễn). Các khoản `NEEDS_REVIEW` không được retry tự động; các khoản `WAITING_FOR_PERIOD` độc lập của cùng hộ vẫn được TV3 xử lý bình thường.
+  - `PENDING`: Không có `NEEDS_REVIEW` nhưng chưa tới ngày cư trú hiệu lực hoặc còn ít nhất một khoản `WAITING_FOR_PERIOD`.
+  - `COMPLETED`: Tất cả khoản phí áp dụng cho hộ đều `CREATED` hoặc `ALREADY_EXISTS` hợp lệ (kèm các khoản thực sự không áp dụng `GENUINELY_NOT_APPLICABLE`, ví dụ hộ `OWNER_OCCUPIED` thay thế giữa kỳ không chịu trùng `QL`/`DV` của hộ đầu kỳ). Khi TV3 retry thành công đợt thu còn thiếu, `HouseholdInitialFeeStatusService` đồng bộ lại `Household.initialFeeStatus` để hộ không giữ `PENDING` vô thời hạn.
+- Với phí bắt buộc theo căn và kỳ (`QL`, `DV`), khóa chống trùng DB là `(issue_apartment_id, billing_period, fee_code)` (hộ đầu kỳ hoặc hộ đầu tiên vào căn trong kỳ chịu phí; không chia ngày, tạm vắng không đổi phí). Đóng góp tự nguyện (`CONTRIBUTION`) chống trùng theo `(household_id, campaign_id)`, bắt buộc khớp đợt `FeeCampaign` đang `OPEN`, `mandatory = false` và có xác nhận tham gia; hộ không tham gia không bị ghi công nợ.
+- Scheduler tiếp tục mặc định tắt (`bluemoon.scheduling.enabled=false`) cho đến khi TV5 nghiệm thu tích hợp và full regression đạt yêu cầu.
 - **Phạm vi.** V1 gồm phí quản lý, phí dịch vụ, đóng góp tự nguyện và các chức năng bắt buộc của đề bài. V2 gồm gửi xe và thu hộ điện, nước, internet. Phí ô tô là 1.200.000 VNĐ/xe/tháng. SePay thực tế là phần mở rộng đã thống nhất. Phí thuê thuộc nghiệp vụ bổ sung cho `RENTAL`. [Nhật ký](TASK_LOG.md) · [Checklist học phần](COURSE_CHECKLIST.md)
 
 ### Các điểm chờ khác
@@ -77,3 +105,96 @@ Rà thêm khi tích hợp các luồng cũ gồm `GET /admin/home`, `GET/POST /a
 - **TV5 và mọi chủ API.** Base URL và prefix `/api`, hành vi lỗi, cấu trúc phân trang/lọc, timezone, việc dùng API client chung, và chốt tương thích cho consumer đã có.
 
 Mỗi endpoint chuyển khỏi DRAFT sau khi có người quản lý, consumer rà soát và ghi rõ method, URL, auth, params/body, response và lỗi. Ví dụ dùng dữ liệu giả. Tham chiếu [yêu cầu](REQUIREMENTS.md), [ERD](ERD.md) và [kế hoạch test](TEST_PLAN.md).
+
+### TV4 payment integration update — DRAFT, cần TV3 và TV5 rà soát
+
+- `POST /api/admin/bills/{id}/confirm-payment` và `POST /api/bills/{id}/mark-paid` tiếp tục yêu cầu ADMIN; điều phối qua `PaymentService.confirmCashPayment`, tạo giao dịch `CASH/SUCCESS`, lưu `recorded_by` và gọi `BillService.settleBill`. Hóa đơn legacy chưa có `paymentReferenceCode` dùng mã đối soát nội bộ `BILL-{Bill.id}`.
+- `payment_transactions` bổ sung `recorded_by` nullable. Giao dịch tiền mặt lưu tên admin; SePay để trống. Cần TV3 xác nhận response/audit contract và TV5 duyệt schema.
+- `GET /api/admin/payments/statistics` trả `undatedBills` riêng khi thiếu `dueDate`; `count` là số nguyên 64-bit. Hóa đơn không hạn được tính trong all-time, loại khỏi kỳ ngày; `CANCELLED` bị loại khỏi tổng phải thu.
+- SePay `transactionDate` dạng `yyyy-MM-dd HH:mm:ss` được hiểu theo `Asia/Ho_Chi_Minh`; ISO có offset được đổi về giờ Việt Nam. Timestamp sai trả payload lỗi. Cần đối chiếu lần cuối với sandbox SePay.
+- Callback trùng cùng `(provider, provider_transaction_id)` là một giao dịch. ID giao dịch khác đến khi bill đã `PAID` được lưu `FAILED`, không settle lần hai. Reference không khớp bill trả `unmatched`, không tạo transaction.
+
+### D03 — Danh mục phí, đợt thu, phí ban đầu chờ xử lý và lập lô hóa đơn (DRAFT, TV3 ghi theo implementation; TV5 review khi nghiệm thu)
+
+Ghi theo mã tại `feature/tv3-billing` (`AdminFeeTypeController`, `AdminFeeCampaignController`, `AdminBillController.issueBatch`, `FeeTypeService`, `FeeCampaignService`). Không đổi Backend để khớp giao diện. Consumer: `FrontEnd/src/views/admin/bill/` (`FeeTypeManager.jsx`, `FeeCampaignManager.jsx`, `PeriodBatchForm.jsx`, `BillModal.js`) qua `billingApi.js`.
+
+**Quy ước chung cho bốn nhóm API**
+
+- **Quyền:** prefix `/api/admin/**` yêu cầu `ROLE_ADMIN` (`HomeSecurity`). Gửi `Authorization: Bearer <JWT>`. Thiếu token hoặc tài khoản không phải admin → `403` (chưa cấu hình entry point riêng). Token không hợp lệ hoặc tài khoản bị khóa → `401` từ `JwtAuthenticationFilter`.
+- **Lỗi nghiệp vụ:** body là **chuỗi tiếng Việt** (`text/plain`), không phải JSON. `IllegalArgumentException` → `400`, `IllegalStateException` → `409`. Không tìm thấy bản ghi theo `{id}` hiện trả `400` (không phải `404`).
+- **Lỗi Bean Validation:** vi phạm `@NotBlank`, `@NotNull`, `@Positive`, `@NotEmpty` hoặc `@Future` → `400` với body lỗi mặc định của Spring (JSON, không có thông điệp nghiệp vụ).
+- **Lỗi định dạng (quan sát tĩnh, cần TV5 chốt):** JSON sai định dạng, enum không hợp lệ, `YearMonth` hoặc `LocalDate` sai (ví dụ `period=2026-13`, `status=FOO`) là `RuntimeException`. `GlobalExceptionHandler` chuyển các lỗi này thành `500`, kèm chuỗi `Runtime Exception occurred: …`. UI kiểm tra định dạng trước khi gửi.
+- **Định dạng dữ liệu:** kỳ thu `YYYY-MM`, ngày `YYYY-MM-DD`, thời điểm `LocalDateTime` ISO không múi giờ (giờ Việt Nam). Tiền là số nguyên VNĐ (`Long`).
+
+#### Danh mục khoản thu — `/api/admin/fee-types`
+
+| Method / URL | Request | Response thành công | Lỗi |
+|---|---|---|---|
+| `GET /api/admin/fee-types?mandatory={bool}&activeOnly={bool}` | Hai query đều tùy chọn. `activeOnly=true` chỉ lấy `active=true`. `mandatory` lọc đúng giá trị | `200`, mảng `FeeType` (không phân trang, thứ tự không cam kết) | 401/403 |
+| `GET /api/admin/fee-types/{id}` | — | `200`, `FeeType` | `400` `Không tìm thấy loại khoản thu` |
+| `POST /api/admin/fee-types` | `{feeCode, name, unit, defaultAmount?, mandatory, description?}` | `201`, `FeeType` (`active=true`) | `400` sai định dạng/độ dài; `409` `Mã loại khoản thu đã tồn tại: {CODE}` |
+| `PUT /api/admin/fee-types/{id}` | `{name, unit, defaultAmount?, mandatory, active?, description?}` (không có `feeCode`) | `200`, `FeeType` | `400` không tìm thấy hoặc dữ liệu sai |
+
+- **`FeeType`:** `{id, feeCode, name, unit, defaultAmount|null, mandatory, active, description|null}`.
+- **Quy tắc mã phí:** `feeCode` được `trim` và in hoa, phải khớp `^[A-Z0-9_-]{1,32}$` và là duy nhất (không phân biệt hoa/thường). Không đổi được mã phí sau khi tạo.
+- **Độ dài và số tiền:** `name` ≤ 120 ký tự, `unit` ≤ 40, `description` ≤ 255. `defaultAmount` là `null` (không cố định) hoặc số nguyên `> 0`.
+- **Cập nhật:** `PUT` ghi đè toàn bộ trường được phép, nên `defaultAmount` hoặc `description` gửi `null` sẽ bị xóa. Bỏ `active` (`null`) thì giữ nguyên trạng thái hoạt động.
+- **Không có `DELETE`:** khi ngừng dùng thì đặt `active=false`. Loại phí ngừng hoạt động không dùng được khi tạo hoặc mở lại đợt thu.
+
+#### Đợt thu — `/api/admin/fee-campaigns`
+
+| Method / URL | Request | Response thành công | Lỗi |
+|---|---|---|---|
+| `GET /api/admin/fee-campaigns?period={YYYY-MM}&feeCode={code}&status={OPEN\|CLOSED}` | Các query đều tùy chọn, kết hợp theo AND. `feeCode` không phân biệt hoa/thường | `200`, mảng `FeeCampaign` | 401/403; `500` nếu `period`/`status` sai định dạng |
+| `GET /api/admin/fee-campaigns/{id}` | — | `200`, `FeeCampaign` | `400` `Không tìm thấy đợt thu` |
+| `POST /api/admin/fee-campaigns` | `{campaignCode, name, feeCode, period, dueDate, defaultAmount?, mandatory, description?}` | `201`, `CampaignActionResult` | `400` sai dữ liệu, loại phí không tồn tại hoặc đã ngừng, `mandatory` lệch `FeeType`; `409` trùng `campaignCode` hoặc đã có đợt bắt buộc `OPEN` cùng `(period, feeCode)` |
+| `POST /api/admin/fee-campaigns/{id}/close` | Không có body | `200`, `FeeCampaign` (`status=CLOSED`) | `400` không tìm thấy; `409` `Đợt thu đã đóng trước đó` |
+| `POST /api/admin/fee-campaigns/{id}/reopen` | Không có body | `200`, `CampaignActionResult` | `400` không tìm thấy; `409` đợt đang mở, loại phí đã ngừng, cờ bắt buộc không còn khớp, hoặc đã có đợt bắt buộc khác `OPEN` cùng kỳ và mã phí |
+
+- **`FeeCampaign`:** `{id, campaignCode, name, feeCode, billingPeriod, dueDate, defaultAmount|null, mandatory, status, description|null, createdAt}`. Không trả `feeType` và `openMandatoryKey`.
+- **`CampaignActionResult`:** `{campaign: FeeCampaign, retriedPendingItems: Item[]}`.
+  - `Item` gồm `{feeCode, status, billId|null, reason|null, notApplicableReason|null}`.
+  - `Item.status` thuộc `CREATED`, `ALREADY_EXISTS`, `WAITING_FOR_PERIOD`, `NEEDS_REVIEW`, `NOT_APPLICABLE`.
+  - Jackson có thể trả thêm cờ dẫn xuất `invalidDataOrEffectiveDate`, `genuinelyNotApplicable`; consumer không nên phụ thuộc vào hai cờ này.
+- **Kiểm tra khi tạo:** `campaignCode` được `trim`, khớp `^[A-Za-z0-9_-]{1,64}$` và là duy nhất. `name` ≤ 160 ký tự, `description` ≤ 255. `defaultAmount` là `null` hoặc `> 0`. `dueDate` chỉ bắt buộc có, không yêu cầu sau hôm nay.
+- **Tính chất bắt buộc:** loại phí phải `active` và `mandatory` của đợt phải trùng `FeeType.mandatory`. Mỗi `(period, feeCode)` chỉ có một đợt **bắt buộc** `OPEN`, được bảo vệ bằng khóa bi quan và unique `uq_fee_campaign_open_mandatory`. Đợt tự nguyện không giới hạn số lượng.
+- **Xử lý lại phí chờ:** chỉ đợt **bắt buộc** khi tạo hoặc mở lại mới xử lý lại các yêu cầu `WAITING_FOR_PERIOD` cùng kỳ và mã phí. Đợt tự nguyện trả `retriedPendingItems: []`.
+- **Hóa đơn đóng góp:** đợt tự nguyện đang `OPEN` là nguồn hợp lệ cho bill `CONTRIBUTION` (`campaignId` = `campaignCode`). Đóng đợt chặn phát hành đóng góp mới.
+
+#### Phí ban đầu chờ xử lý — `GET /api/admin/fee-campaigns/pending-initial-fees?status={status}`
+
+- **Request:** `status` tùy chọn, thuộc `WAITING_FOR_PERIOD`, `NEEDS_REVIEW`, `COMPLETED`, `SKIPPED`. Giá trị khác hiện trả `500`.
+- **Response `200`:** mảng `{id, householdId, effectiveFrom, billingPeriod, feeCode, status, billId|null, reason|null, createdAt, updatedAt}`.
+  - Có `status`: sắp xếp theo `id` tăng dần.
+  - Không có `status`: trả tất cả, thứ tự không cam kết.
+- **Chỉ đọc:**
+  - Chưa có API sửa, ép phát hành hoặc retry thủ công.
+  - Khoản `WAITING_FOR_PERIOD` tự xử lý khi mở đợt bắt buộc cùng kỳ và mã phí.
+  - Khoản `NEEDS_REVIEW` không được retry tự động.
+
+#### Lập lô hóa đơn định kỳ — `POST /api/admin/bills/batch`
+
+- **Request:** `{apartmentNumbers: string[] (≥1), period: "YYYY-MM", billType, description, amount, dueDate}`.
+  - `billType` chỉ nhận `FIXED_COST` hoặc `SERVICE_COST`; loại khác → `400` `Lô định kỳ chỉ nhận phí quản lý hoặc dịch vụ`.
+  - `description` không được rỗng (`@NotBlank`).
+  - `amount` là số nguyên `> 0`.
+  - `dueDate` phải sau hôm nay (`@Future`).
+- **Response `200`:** `{created, alreadyExists, failed, errors: [{apartmentNumber, reason}]}`. `failed = errors.length`.
+- **Xử lý từng căn:**
+  - Số căn được `trim`; mục rỗng được ghi lỗi `Số căn hộ không được để trống`.
+  - Mỗi căn được lưu riêng, không rollback các căn đã lưu khi căn khác lỗi.
+  - Lỗi nghiệp vụ của một căn ghi vào `errors[].reason`. Lỗi DB ghi `Không lưu được hóa đơn; có thể thử lại`.
+- **Lũy đẳng:**
+  - Chống trùng theo khóa `(issue_apartment_id, billing_period, fee_code)`.
+  - Gửi lại cùng lô trả `created = 0` và tăng `alreadyExists`, không tạo bản ghi trùng.
+  - Căn lặp trong cùng request được tính `alreadyExists` ở lần thứ hai.
+- **Lỗi cả request:** `400` khi vi phạm validation hoặc sai `billType`; 401/403 theo quy ước chung.
+
+#### D01 — Link thông báo hóa đơn (`Notification.linkAPI`)
+
+- **Link mới:** thông báo phát hành hóa đơn, nhắc hạn và xác nhận thanh toán do `BillService` tạo đều dùng `/user/payment?billId={billId}`.
+  - Trước đây hai link là `/bills/{id}/payment` và `/user/apartment-detail`, không khớp route React.
+  - `notificationDestination` của TV5 chỉ so khớp `pathname` `/user/payment` và giữ nguyên `?billId=`.
+  - Thông báo thủ công của admin vẫn để `linkAPI = null`, không bị chuyển sang trang thanh toán.
+- **Quyền và trạng thái:** `billId` trên URL chỉ là gợi ý điều hướng. Quyền sở hữu và trạng thái hóa đơn do `POST /api/payments/bills/{billId}/checkout` kiểm tra (đại diện snapshot hoặc tài khoản giới hạn, chặn `PAID` và `CANCELLED`). TV4 đọc `billId` và hiển thị đúng hóa đơn hoặc trạng thái đã thanh toán.
+- **Thông báo cũ:** các bản ghi đã lưu link cũ không bị sửa (không chạy migration dữ liệu). Khi bấm vào, chúng vẫn được đánh dấu đã đọc nhưng không điều hướng, giống trước đây. Nếu cần điều hướng, TV5 có thể thêm alias `/bills/{id}/payment` → `/user/payment?billId={id}` trong `notificationDestination`.

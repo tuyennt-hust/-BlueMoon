@@ -2,5 +2,6 @@ package com.example.demo.enums;
 
 public enum InitialFeeStatus {
     PENDING,
-    COMPLETED
+    COMPLETED,
+    NEEDS_REVIEW
 }

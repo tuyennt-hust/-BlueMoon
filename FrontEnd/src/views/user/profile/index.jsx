@@ -2,6 +2,7 @@ import { Box, Grid } from "@chakra-ui/react";
 import Banner from "views/admin/profile/components/Banner";
 import General from "views/user/profile/components/General";
 import ApartmentList from "./components/ApartmentList";
+import HeadChangeRequest from "./components/HeadChangeRequest";
 import banner from "assets/img/auth/banner.png";
 import avatar from "assets/img/avatars/avatarSimmmple.png";
 import React from "react";
@@ -33,6 +34,7 @@ export default function Overview() {
   gridArea={{ base: "3 / 1 / 4 / 2", lg: "1 / 2 / 2 / 3" }} 
   maxW="300px"
 />
+        <HeadChangeRequest gridArea={{ base: "4 / 1 / 5 / 2", lg: "2 / 1 / 3 / 2" }} />
 
       </Grid>
     </Box>

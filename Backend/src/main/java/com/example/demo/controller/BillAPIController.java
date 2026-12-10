@@ -5,9 +5,12 @@ import com.example.demo.enums.BillStatus;
 import com.example.demo.enums.BillType;
 import com.example.demo.repository.BillRepository;
 import com.example.demo.service.BillService;
+import com.example.demo.service.PaymentService;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.Authentication;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.web.bind.annotation.*;
 
 import java.time.LocalDate;
@@ -27,6 +30,9 @@ public class BillAPIController {
     
     @Autowired
     private BillService billService;
+
+    @Autowired
+    private PaymentService paymentService;
 
     @GetMapping("/list")
     public List<Map<String, Object>> getAllBills() {
@@ -161,20 +167,26 @@ public class BillAPIController {
 
     @PostMapping("/{id}/mark-paid")
     public Map<String, String> markBillAsPaid(@PathVariable Long id) {
-        Bill bill = billService.getBillById(id);
-        if (bill == null) {
-            throw new IllegalArgumentException("Bill not found with ID: " + id);
-        }
+        Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
+        String username = authentication != null ? authentication.getName() : "admin";
+        paymentService.confirmCashPayment(id, username);
 
-        bill.setStatus(BillStatus.PAID);
-        billService.save(bill);
-        
         return Map.of("status", "success", "message", "Bill marked as paid successfully");
+    }
+
+    @ExceptionHandler(IllegalArgumentException.class)
+    public ResponseEntity<String> handleInvalidBillRequest(IllegalArgumentException ex) {
+        return ResponseEntity.badRequest().body(ex.getMessage());
+    }
+
+    @ExceptionHandler(IllegalStateException.class)
+    public ResponseEntity<String> handleBillStateConflict(IllegalStateException ex) {
+        return ResponseEntity.status(409).body(ex.getMessage());
     }
     
     @DeleteMapping("/{id}")
     public Map<String, String> deleteBill(@PathVariable Long id) {
-        billService.deleteBillById(id);
+        billService.deleteBill(id);
         return Map.of("status", "success", "message", "Bill deleted successfully");
     }
     
@@ -187,6 +199,15 @@ public class BillAPIController {
         dto.put("dueDate", bill.getDueDate());
         dto.put("description", bill.getDescription() != null ? bill.getDescription() : "");
         dto.put("status", bill.getStatus().name());
+        dto.put("createdAt", bill.getCreatedAt());
+        dto.put("billingPeriod", bill.getBillingPeriod());
+        dto.put("feeCode", bill.getFeeCode());
+        dto.put("campaignId", bill.getCampaignId());
+        dto.put("householdId", bill.getHouseholdId());
+        dto.put("representativeResidentIdAtIssue", bill.getRepresentativeResidentIdAtIssue());
+        dto.put("paymentReferenceCode", bill.getPaymentReferenceCode());
+        dto.put("transactionId", bill.getTransactionId());
+        dto.put("paymentMethod", bill.getPaymentMethod() != null ? bill.getPaymentMethod().name() : null);
         
         return dto;
     }
@@ -197,4 +218,4 @@ public class BillAPIController {
         return bill != null ? ResponseEntity.ok(bill) : ResponseEntity.notFound().build();
     }
     
-} 
+}

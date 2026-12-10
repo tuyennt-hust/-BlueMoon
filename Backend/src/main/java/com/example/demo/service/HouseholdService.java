@@ -1,5 +1,6 @@
 package com.example.demo.service;
 
+import com.example.demo.dto.InitialFeeResult;
 import com.example.demo.entity.Apartment;
 import com.example.demo.entity.Household;
 import com.example.demo.entity.HouseholdMember;
@@ -21,6 +22,7 @@ import jakarta.persistence.EntityNotFoundException;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.LockModeType;
 import jakarta.persistence.PersistenceContext;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
@@ -31,7 +33,9 @@ import java.time.Clock;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.temporal.ChronoUnit;
+import java.util.Comparator;
 import java.util.List;
+import java.util.Optional;
 
 @Service
 public class HouseholdService {
@@ -42,10 +46,16 @@ public class HouseholdService {
     private final HouseholdRepository householdRepository;
     private final HouseholdMemberRepository householdMemberRepository;
     private final HouseholdRepresentativeHistoryRepository representativeHistoryRepository;
-    private final Clock projectClock;
+    private Clock projectClock;
 
     @PersistenceContext
     private EntityManager entityManager;
+
+    @Autowired(required = false)
+    private InitialFeeService initialFeeService;
+
+    @Autowired(required = false)
+    private HouseholdInitialFeeStatusService initialFeeStatusService;
 
     public HouseholdService(ApartmentRepository apartmentRepository,
                             ResidentRepository residentRepository,
@@ -149,6 +159,7 @@ public class HouseholdService {
             throw new IllegalArgumentException("Cư dân đã có lần cư trú chồng lấn với khoảng thời gian này");
         }
 
+        LocalDate today = LocalDate.now(projectClock);
         Household household = new Household();
         household.setApartment(apartment);
         household.setStartDate(startDate);
@@ -158,7 +169,7 @@ public class HouseholdService {
         household.setInitialFeeStatus(InitialFeeStatus.PENDING);
         household = householdRepository.save(household);
 
-        if (!startDate.isAfter(LocalDate.now(projectClock))) {
+        if (!startDate.isAfter(today)) {
             apartment.setStatus(statusFor(occupancyType));
             apartmentRepository.save(apartment);
         }
@@ -178,6 +189,10 @@ public class HouseholdService {
         initialRepresentative.setResident(headResident);
         initialRepresentative.setEffectiveFrom(startDate.atStartOfDay());
         representativeHistoryRepository.save(initialRepresentative);
+
+        if (!startDate.isAfter(today)) {
+            activateInitialFeesIfDue(household, today);
+        }
 
         return household;
     }
@@ -322,12 +337,55 @@ public class HouseholdService {
             throw new IllegalArgumentException("Ngày đồng bộ không được để trống");
         }
 
-        for (Apartment apartment : apartmentRepository.findAll()) {
+        LocalDate today = LocalDate.now(projectClock);
+        LocalDate activationCutoff = effectiveDate.isAfter(today) ? today : effectiveDate;
+        List<Apartment> apartments = apartmentRepository.findAll().stream()
+                .sorted(Comparator.comparing(Apartment::getId, Comparator.nullsLast(Comparator.naturalOrder())))
+                .toList();
+        for (Apartment apartment : apartments) {
             entityManager.lock(apartment, LockModeType.PESSIMISTIC_WRITE);
             Household activeHousehold = householdRepository
                     .findHouseholdOnDate(apartment.getId(), effectiveDate)
                     .orElse(null);
             synchronizeApartmentStatus(apartment, activeHousehold);
+            if (initialFeeService != null
+                    && activeHousehold != null
+                    && activeHousehold.getInitialFeeStatus() == InitialFeeStatus.PENDING
+                    && activeHousehold.getStartDate() != null
+                    && !activeHousehold.getStartDate().isAfter(activationCutoff)) {
+                Household lockedHousehold = householdRepository.findByIdForUpdate(activeHousehold.getId())
+                        .orElse(activeHousehold);
+                if (lockedHousehold.getInitialFeeStatus() == InitialFeeStatus.PENDING
+                        && lockedHousehold.getStartDate() != null
+                        && !lockedHousehold.getStartDate().isAfter(activationCutoff)) {
+                    activateInitialFeesIfDue(lockedHousehold, activationCutoff);
+                }
+            }
+        }
+    }
+
+    private void activateInitialFeesIfDue(Household household, LocalDate referenceDate) {
+        if (initialFeeService == null || household == null || household.getId() == null) {
+            return;
+        }
+        if (household.getStartDate() == null || household.getStartDate().isAfter(referenceDate)) {
+            return;
+        }
+        if (entityManager != null) {
+            entityManager.flush();
+        }
+        InitialFeeResult feeResult = initialFeeService.ensureInitialFees(
+                household.getId(), household.getStartDate());
+        InitialFeeStatus resolvedStatus = initialFeeStatusService != null
+                ? initialFeeStatusService.aggregate(household, feeResult)
+                : HouseholdInitialFeeStatusService.aggregate(
+                        feeResult,
+                        household.getOccupancyType() == null
+                                ? Optional.empty()
+                                : Optional.of(household.getOccupancyType().name()));
+        if (household.getInitialFeeStatus() != resolvedStatus) {
+            household.setInitialFeeStatus(resolvedStatus);
+            householdRepository.save(household);
         }
     }
 

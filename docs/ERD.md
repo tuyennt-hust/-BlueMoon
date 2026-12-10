@@ -4,6 +4,27 @@
 
 ## Mô hình nghiệp vụ đã thống nhất
 
+## Thanh toán — quy ước đã thống nhất Giai đoạn 2
+
+Phần thanh toán dưới đây được TV4 đề xuất theo quy ước nhóm cung cấp ngày 2026-12-07. Tiêu đề ERD tổng thể vẫn là **DRAFT** vì các phần user–resident, hộ gia đình, khoản thu và migration chưa được chốt.
+
+| Bảng | Cột | Kiểu đề xuất | Quy tắc |
+|---|---|---|---|
+| `payment_transactions` | `id` | `BIGINT` identity | Khóa chính |
+|  | `bill_id` | `BIGINT` not null | FK tới `bills.id` |
+|  | `provider` | `VARCHAR` / enum | `SEPAY` hoặc `CASH` |
+|  | `provider_transaction_id` | `VARCHAR` nullable cho CASH | ID giao dịch bên cung cấp; unique cùng `provider` |
+|  | `amount` | `BIGINT` | VND nguyên, Java `Long`; `Bill.amount` hiện còn là `Double`, cần TV3 xác nhận/chuyển đổi |
+|  | `status` | `VARCHAR` / enum | `PENDING`, `SUCCESS`, `FAILED` |
+|  | `transaction_time` | `LocalDateTime` / `DATETIME` | Chốt múi giờ khi triển khai |
+|  | `created_at` | `LocalDateTime` / `DATETIME` | Thời điểm ghi nhận nội bộ |
+
+Ràng buộc chống trùng: `UNIQUE(provider, provider_transaction_id)`. Webhook lặp phải được nhận diện trong transaction và không cập nhật bill hoặc gửi thông báo lần hai. Bảng giao dịch liên kết tới Bill; không thay thế `Bill.paymentReferenceCode` hiện tại (TV3 tạo `RF` + bill ID + timestamp). Dữ liệu cư trú hiện không lưu lịch sử chủ hộ, vì vậy quy tắc cho chủ hộ cũ cần mô hình dữ liệu lịch sử từ TV2 trước khi triển khai đầy đủ.
+
+Kiểm tra entity hiện có cho thấy `Resident` chỉ có tập `apartmentNumbers` và role `ADMIN`/`RESIDENT`; chưa có cờ chủ hộ, thành viên hộ hoặc lịch sử cư trú. Do đó không thể phân quyền chính xác theo chủ hộ hiện tại/cũ chỉ từ schema hiện có. Cần TV2 bổ sung/duyệt mô hình này trước khi bật các API cư dân; không được suy quyền từ số căn hộ do client gửi.
+
+Thống kê đã chốt theo công thức: tổng phải thu là tổng bill hợp lệ, bỏ bill hủy; đã thu là tổng giao dịch `SUCCESS` của `CASH` và `SEPAY`; còn phải thu bằng tổng phải thu trừ đã thu; tỷ lệ thu bằng đã thu / tổng phải thu × 100%. Cần phân biệt kỳ hóa đơn với thời điểm dòng tiền. Hiện `BillStatus` chưa có trạng thái hủy, nên phần nhận diện bill hợp lệ còn chờ TV3.
+
 ```mermaid
 erDiagram
     APARTMENT ||--o{ HOUSEHOLD : "các giai đoạn hộ"
@@ -27,7 +48,7 @@ erDiagram
 | `Apartment` | `id`, `apartmentNumber` | `id` là định danh ổn định; số căn hộ là mã hiển thị duy nhất và có thể đổi. Không xóa căn hộ đã có lịch sử liên kết. Chưa quản lý chủ sở hữu trong phạm vi hiện tại. |
 | `Resident` | `id`, hồ sơ cư dân | Một cư dân có tối đa một lần cư trú đang hiệu lực tại một thời điểm. Tài khoản cư dân đăng ký và xác minh OTP trước khi admin liên kết. |
 | `User` | `id`, liên kết tới `Resident` | Mô hình nghiệp vụ thống nhất mỗi tài khoản cư dân gắn với một hồ sơ cư dân; ràng buộc DB và chi tiết xác thực thuộc phần TV1 cần kiểm tra khi triển khai. |
-| `Household` | `id`, `apartmentId`, `startDate`, `endDate`, `occupancyType` | Một căn hộ có tối đa một hộ đang hoạt động tại một thời điểm. Mỗi giai đoạn hộ gắn với một căn hộ. Khi hộ chuyển căn, tạo hồ sơ hộ mới và giữ hồ sơ cũ. Trạng thái hoạt động được suy ra từ ngày hiệu lực; không cần trường trạng thái riêng. `occupancyType` là `OWNER_OCCUPIED` hoặc `RENTAL`, chỉ ghi hình thức ở, không lưu chủ sở hữu/hợp đồng thuê. |
+| `Household` | `id`, `apartmentId`, `startDate`, `endDate`, `occupancyType`, `initialFeeStatus` | Một căn hộ có tối đa một hộ đang hoạt động tại một thời điểm. Mỗi giai đoạn hộ gắn với một căn hộ. Khi hộ chuyển căn, tạo hồ sơ hộ mới và giữ hồ sơ cũ. Trạng thái hoạt động được suy ra từ ngày hiệu lực; không cần trường trạng thái hoạt động riêng. `occupancyType` là `OWNER_OCCUPIED` hoặc `RENTAL` (dữ liệu legacy `null` không tự suy diễn). `initialFeeStatus` (`PENDING`, `COMPLETED`, `NEEDS_REVIEW`, ánh xạ `VARCHAR(20)` ở JPA, nullable cho bản ghi legacy) phản ánh trạng thái tổng hợp các khoản phí ban đầu theo quyết định `INT-06B.1`. |
 | `HouseholdMember` | `id`, `householdId`, `residentId`, `previousMembershipId` (tùy chọn), `startDate`, `endDate`, `residenceType`, `presenceStatus`, `householdRole` | Lưu lịch sử thành viên. `previousMembershipId` nối lần cư trú mới với lần trước trong một lần chuyển căn, để hủy đúng lịch và khôi phục đúng khoảng ngày. `householdRole` phản ánh vai trò hiện tại trên bản ghi; lịch sử vai trò được lưu riêng. Loại cư trú tách khỏi tình trạng hiện diện. Ngày bắt đầu/kết thúc chỉ lưu ngày. Một cư dân không có hai liên kết hộ đang hiệu lực cùng lúc. |
 | `HouseholdHeadChangeRequest` | `id`, `householdId`, `requestedByResidentId`, `status`, `requestedDate`, `reviewedDate`, `reviewedByUsername` | Lưu yêu cầu đổi đại diện và thông tin truy vết người/ngày xử lý. Mỗi hộ tối đa một yêu cầu `PENDING`; admin duyệt hoặc từ chối. |
 | `HouseholdRepresentativeHistory` | `id`, `householdId`, `residentId`, `headChangeRequestId` (tùy chọn), `effectiveFrom`, `effectiveTo` (tùy chọn) | Mỗi bản ghi là một nhiệm kỳ đại diện. Thời điểm hiệu lực lưu `LocalDateTime`; khoảng thời gian dùng dạng nửa mở `[effectiveFrom, effectiveTo)`. Yêu cầu chỉ liên kết khi được duyệt. |
@@ -62,7 +83,8 @@ erDiagram
 | `User` / `users` | Có `id`, `residentId`; liên kết cư dân hiện được thể hiện logic. | Cần TV1 xác minh khóa ngoại, uniqueness và luồng OTP/liên kết admin. |
 | `Resident` / `residents` | Có `apartmentNumbers`, lưu qua `resident_apartment_numbers`; entity `HouseholdMember` mới bổ sung quan hệ lịch sử theo ngày. | Liên kết cũ và mới hiện cùng tồn tại; chưa có đồng bộ/chuyển dữ liệu giữa chúng. |
 | `Apartment` / `apartments` | Có `id`, `apartmentNumber`; `residentIds`/`billIds` qua collection tables; entity `Household` mới bổ sung giai đoạn hộ. | Liên kết cũ và mới hiện cùng tồn tại; cần TV1/TV3/TV4/TV5 thống nhất cách chuyển consumer/dữ liệu trước khi bỏ liên kết cũ. |
-| `Household` / `households` và `HouseholdMember` / `household_members` | Entity JPA mới lưu căn hộ theo giai đoạn và thành viên theo ngày. | Chưa xác minh schema DB, ràng buộc/index chống chồng lấn hoặc tương thích với dữ liệu cũ. |
+| `Household` / `households` và `HouseholdMember` / `household_members` | Entity JPA lưu căn hộ theo giai đoạn, `occupancyType`, `initialFeeStatus` (`PENDING`, `COMPLETED`, `NEEDS_REVIEW`, `VARCHAR(20)`) và thành viên theo ngày. | Nếu schema MySQL thử trước đó tạo `households.initial_fee_status` dưới dạng `ENUM('PENDING','COMPLETED')`, cần đối chiếu/chuyển sang `VARCHAR(20)` trước khi ghi `NEEDS_REVIEW`; không tự chạy DDL trên `bluemoon_db`. |
+| `FeeType` / `fee_types`, `FeeCampaign` / `fee_campaigns`, `PendingInitialFeeRequest` / `pending_initial_fee_requests` | Lưu danh mục loại phí, đợt/kỳ thu và hàng đợi phí ban đầu theo hộ (`WAITING_FOR_PERIOD`, `COMPLETED`, `NEEDS_REVIEW`, `SKIPPED`), đồng bộ lại `Household.initialFeeStatus` sau khi retry theo `INT-06B.1`. | Gói migration DRAFT của phần hóa đơn/danh mục phí đã được TV5 nghiệm thu tại `b653a60` (chưa thực thi trên DB phát triển). |
 | `HouseholdHeadChangeRequest` / `household_head_change_requests` | Entity JPA mới lưu yêu cầu, trạng thái, ngày xử lý và tên admin xử lý. | Quy tắc một yêu cầu chờ mỗi hộ được kiểm tra ở service; chưa có ràng buộc DB chống tranh chấp đồng thời hoặc kiểm chứng chạy. |
 | `HouseholdRepresentativeHistory` / `household_representative_history` | Entity JPA mới lưu đại diện và khoảng thời gian hiệu lực theo timestamp. | Dữ liệu lịch sử cũ chưa có nhiệm kỳ đại diện; cần kế hoạch chuyển đổi trước khi áp dụng schema trên DB đã có dữ liệu. |
 | `Bill` / `bills` | Có `apartmentNumber` và dữ liệu hóa đơn/thanh toán. Branch PR #3 bổ sung `householdId` và `representativeResidentIdAtIssue` cho hóa đơn mới khi xác định được hộ và lịch sử đại diện tại thời điểm phát hành. | Chưa kiểm tra schema MySQL. Hóa đơn cũ không được backfill nếu thiếu căn cứ; TV3/TV4 cần xác nhận luồng lập hóa đơn và TV5 rà migration/API. |

@@ -18,6 +18,7 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.time.LocalDate;
+import java.util.List;
 import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -37,6 +38,49 @@ class HouseholdHeadChangeRequestServiceTest {
     @Mock private HouseholdService householdService;
 
     @InjectMocks private HouseholdHeadChangeRequestService requestService;
+
+    @Test
+    void listsOnlyTheCurrentEligibleHouseholdForTheResident() {
+        Household household = new Household();
+        household.setId(30L);
+        HouseholdMember membership = new HouseholdMember();
+        membership.setHousehold(household);
+        membership.setHouseholdRole(HouseholdRole.MEMBER);
+        when(householdMemberRepository.findMembershipForResidentOnDate(13L, LocalDate.now()))
+                .thenReturn(Optional.of(membership));
+
+        assertEquals(List.of(30L), requestService.getEligibleHouseholdIds(13L));
+        verify(requestRepository).existsByHouseholdIdAndStatus(30L, HeadChangeRequestStatus.PENDING);
+    }
+
+    @Test
+    void excludesHouseholdsThatAlreadyHaveAPendingRequest() {
+        Household household = new Household();
+        household.setId(30L);
+        HouseholdMember membership = new HouseholdMember();
+        membership.setHousehold(household);
+        membership.setHouseholdRole(HouseholdRole.MEMBER);
+        when(householdMemberRepository.findMembershipForResidentOnDate(13L, LocalDate.now()))
+                .thenReturn(Optional.of(membership));
+        when(requestRepository.existsByHouseholdIdAndStatus(30L, HeadChangeRequestStatus.PENDING))
+                .thenReturn(true);
+
+        assertEquals(List.of(), requestService.getEligibleHouseholdIds(13L));
+    }
+
+    @Test
+    void excludesTheCurrentHeadAndResidentsWithoutACurrentMembership() {
+        HouseholdMember head = new HouseholdMember();
+        head.setHouseholdRole(HouseholdRole.HEAD);
+        when(householdMemberRepository.findMembershipForResidentOnDate(13L, LocalDate.now()))
+                .thenReturn(Optional.of(head));
+        when(householdMemberRepository.findMembershipForResidentOnDate(14L, LocalDate.now()))
+                .thenReturn(Optional.empty());
+
+        assertEquals(List.of(), requestService.getEligibleHouseholdIds(13L));
+        assertEquals(List.of(), requestService.getEligibleHouseholdIds(14L));
+        verify(requestRepository, never()).existsByHouseholdIdAndStatus(any(), any());
+    }
 
     @Test
     void secondPendingRequestFailsAfterLockingHouseholdRow() {

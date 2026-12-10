@@ -38,6 +38,17 @@ public class HouseholdHeadChangeRequestService {
         this.householdService = householdService;
     }
 
+    @Transactional(readOnly = true)
+    public List<Long> getEligibleHouseholdIds(Long residentId) {
+        return householdMemberRepository.findMembershipForResidentOnDate(residentId, LocalDate.now())
+                .filter(membership -> membership.getHouseholdRole() != HouseholdRole.HEAD)
+                .map(membership -> membership.getHousehold().getId())
+                .filter(householdId -> !requestRepository.existsByHouseholdIdAndStatus(
+                        householdId, HeadChangeRequestStatus.PENDING))
+                .stream()
+                .toList();
+    }
+
     @Transactional(isolation = Isolation.READ_COMMITTED)
     public HouseholdHeadChangeRequest submitRequest(Long householdId, Long requestingResidentId) {
         Household household = householdRepository.findByIdForUpdate(householdId)
