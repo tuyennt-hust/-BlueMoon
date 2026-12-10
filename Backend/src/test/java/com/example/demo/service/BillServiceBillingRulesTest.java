@@ -406,6 +406,25 @@ class BillServiceBillingRulesTest {
     }
 
     @Test
+    void legacyImportDoesNotReservePeriodicBillKeyBeforeMoveIn() {
+        ReflectionTestUtils.setField(billService, "clock",
+                Clock.fixed(Instant.parse("2026-06-05T02:00:00Z"), ZoneOffset.UTC));
+        Apartment apt = new Apartment();
+        apt.setId(10L);
+        apt.setApartmentNumber("A101");
+        apt.setArea(50.0);
+        stubApartmentLockLookup("A101", apt);
+        Household future = new Household();
+        future.setStartDate(LocalDate.of(2026, 6, 20));
+        when(managementFeePayer.findHouseholdId(10L, YearMonth.of(2026, 6))).thenReturn(Optional.of(42L));
+        when(householdRepository.findById(42L)).thenReturn(Optional.of(future));
+
+        billService.saveApartmentBill(apt, "phí quản lý căn hộA101", 10_000L);
+
+        verify(billRepository, never()).save(any(Bill.class));
+    }
+
+    @Test
     void saveApartmentBillLegacyAllowsMissingHouseholdWithoutNotifyingCurrentResidents() {
         Apartment apt = new Apartment();
         apt.setId(10L);

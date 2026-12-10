@@ -8,6 +8,8 @@ import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
 import lombok.ToString;
+import org.hibernate.annotations.JdbcTypeCode;
+import org.hibernate.type.SqlTypes;
 
 import java.time.LocalDate;
 
@@ -39,6 +41,7 @@ public class Household {
     private HouseholdOccupancyType occupancyType = HouseholdOccupancyType.OWNER_OCCUPIED;
 
     @Enumerated(EnumType.STRING)
-    @Column(name = "initial_fee_status")
+    @JdbcTypeCode(SqlTypes.VARCHAR)
+    @Column(name = "initial_fee_status", length = 20)
     private InitialFeeStatus initialFeeStatus;
 }

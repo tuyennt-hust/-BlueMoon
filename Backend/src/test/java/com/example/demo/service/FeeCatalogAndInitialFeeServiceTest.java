@@ -14,6 +14,7 @@ import com.example.demo.entity.Resident;
 import com.example.demo.enums.BillStatus;
 import com.example.demo.enums.FeeCampaignStatus;
 import com.example.demo.enums.HouseholdOccupancyType;
+import com.example.demo.enums.InitialFeeStatus;
 import com.example.demo.enums.PendingInitialFeeStatus;
 import com.example.demo.repository.BillRepository;
 import com.example.demo.repository.FeeCampaignRepository;
@@ -416,6 +417,7 @@ class FeeCatalogAndInitialFeeServiceTest {
         PendingInitialFeeRequest waitingValid = pendingRow(1L, 42L, "2026-06", "QL");
         PendingInitialFeeRequest waitingMoved = pendingRow(2L, 43L, "2026-06", "QL");
         PendingInitialFeeRequest waitingSuperseded = pendingRow(3L, 44L, "2026-06", "QL");
+        waitingSuperseded.setEffectiveFrom(superseded.getStartDate());
         PendingInitialFeeRequest waitingCancelledFuture = pendingRow(4L, 45L, "2026-06", "QL");
         PendingInitialFeeRequest waitingMissingApartment = pendingRow(5L, 46L, "2026-06", "QL");
 
@@ -681,6 +683,32 @@ class FeeCatalogAndInitialFeeServiceTest {
     }
 
     @Test
+    void preservesRequestedDayUntilRetryAndSkipsItAfterSameMonthReschedule() {
+        YearMonth june = YearMonth.of(2026, 6);
+        ReflectionTestUtils.setField(initialFeeService, "clock",
+                Clock.fixed(Instant.parse("2026-06-05T02:00:00Z"), ZoneId.of("Asia/Ho_Chi_Minh")));
+        Household hh = household(42L, apartment(5L, "A101", 60.0), june.atDay(1), null);
+        when(householdRepository.findById(42L)).thenReturn(Optional.of(hh));
+        var pending = pendingRow(1L, 42L, "2026-06", "QL");
+        when(pendingRequestRepository.findByHouseholdIdAndBillingPeriodAndFeeCode(42L, "2026-06", "QL"))
+                .thenReturn(Optional.of(pending));
+        var result = initialFeeService.ensureInitialFees(42L, june.atDay(20));
+        assertTrue(result.items().stream().allMatch(i -> i.status() == InitialFeeResult.Status.WAITING_FOR_PERIOD));
+        assertEquals(june.atDay(20), pending.getEffectiveFrom());
+
+        when(pendingRequestRepository.findByBillingPeriodAndFeeCodeAndStatusOrderByIdAsc(
+                "2026-06", "QL", PendingInitialFeeStatus.WAITING_FOR_PERIOD)).thenReturn(List.of(pending));
+        assertEquals(InitialFeeResult.Status.WAITING_FOR_PERIOD,
+                initialFeeService.retryPendingForPeriod(june, "QL").get(0).status());
+        hh.setStartDate(june.atDay(21));
+        assertEquals(InitialFeeResult.Status.NOT_APPLICABLE,
+                initialFeeService.retryPendingForPeriod(june, "QL").get(0).status());
+        assertEquals(PendingInitialFeeStatus.SKIPPED, pending.getStatus());
+        assertEquals(june.atDay(20), pending.getEffectiveFrom());
+        verify(billService, never()).saveBill(any());
+    }
+
+    @Test
     void r13ValidatesActualHouseholdEffectiveDatesAndBlocksPrematureBillingBeforeMoveInDate() {
         ZoneId vn = ZoneId.of("Asia/Ho_Chi_Minh");
         // Pin clock to 2026-06-05: household moving in on 2026-06-20 must NOT be billed on 2026-06-05 even if campaign is OPEN
@@ -767,6 +795,185 @@ class FeeCatalogAndInitialFeeServiceTest {
         assertEquals(InitialFeeResult.Status.CREATED, onMoveInDay.items().get(1).status());
         assertEquals("THUE", onMoveInDay.items().get(2).feeCode());
         assertEquals(InitialFeeResult.Status.NEEDS_REVIEW, onMoveInDay.items().get(2).status());
+    }
+
+    @Test
+    void int06b1AggregationDistinguishesNotApplicableReasonsAndNeverInfersLegacyNullOccupancy() {
+        Optional<String> owner = Optional.of("OWNER_OCCUPIED");
+        Optional<String> rental = Optional.of("RENTAL");
+
+        // 1. NEEDS_REVIEW dominates WAITING_FOR_PERIOD and CREATED
+        assertEquals(InitialFeeStatus.NEEDS_REVIEW, HouseholdInitialFeeStatusService.aggregate(
+                new InitialFeeResult(List.of(
+                        new InitialFeeResult.Item("QL", InitialFeeResult.Status.NEEDS_REVIEW, null, "review"),
+                        new InitialFeeResult.Item("DV", InitialFeeResult.Status.WAITING_FOR_PERIOD, null, "wait"))),
+                owner));
+
+        // 2. WAITING_FOR_PERIOD without NEEDS_REVIEW -> PENDING
+        assertEquals(InitialFeeStatus.PENDING, HouseholdInitialFeeStatusService.aggregate(
+                new InitialFeeResult(List.of(
+                        new InitialFeeResult.Item("QL", InitialFeeResult.Status.CREATED, 101L, "ok"),
+                        new InitialFeeResult.Item("DV", InitialFeeResult.Status.WAITING_FOR_PERIOD, null, "wait"))),
+                owner));
+
+        // 3. All applicable fees CREATED or valid ALREADY_EXISTS -> COMPLETED
+        assertEquals(InitialFeeStatus.COMPLETED, HouseholdInitialFeeStatusService.aggregate(
+                new InitialFeeResult(List.of(
+                        new InitialFeeResult.Item("QL", InitialFeeResult.Status.CREATED, 101L, "ok"),
+                        new InitialFeeResult.Item("DV", InitialFeeResult.Status.ALREADY_EXISTS, 102L, "exists"))),
+                owner));
+
+        // 4. ALREADY_EXISTS without billId -> NEEDS_REVIEW (invalid ALREADY_EXISTS)
+        assertEquals(InitialFeeStatus.NEEDS_REVIEW, HouseholdInitialFeeStatusService.aggregate(
+                new InitialFeeResult(List.of(
+                        new InitialFeeResult.Item("QL", InitialFeeResult.Status.ALREADY_EXISTS, null, "missing id"),
+                        new InitialFeeResult.Item("DV", InitialFeeResult.Status.CREATED, 102L, "ok"))),
+                owner));
+
+        // 5. Legacy household missing occupancyType -> NEEDS_REVIEW (never infer OWNER_OCCUPIED or RENTAL)
+        assertEquals(InitialFeeStatus.NEEDS_REVIEW, HouseholdInitialFeeStatusService.aggregate(
+                new InitialFeeResult(List.of(
+                        new InitialFeeResult.Item("QL", InitialFeeResult.Status.CREATED, 101L, "ok"),
+                        new InitialFeeResult.Item("DV", InitialFeeResult.Status.CREATED, 102L, "ok"))),
+                Optional.empty()));
+
+        // 6. Genuinely NOT_APPLICABLE (mid-period replacement OWNER_OCCUPIED) -> COMPLETED
+        assertEquals(InitialFeeStatus.COMPLETED, HouseholdInitialFeeStatusService.aggregate(
+                new InitialFeeResult(List.of(
+                        new InitialFeeResult.Item("QL", InitialFeeResult.Status.ALREADY_EXISTS, 101L, "payer A"),
+                        InitialFeeResult.Item.genuinelyNotApplicable("DV", "belongs to payer A"))),
+                owner));
+
+        // 7. Mid-period replacement RENTAL -> NEEDS_REVIEW due to THUE
+        assertEquals(InitialFeeStatus.NEEDS_REVIEW, HouseholdInitialFeeStatusService.aggregate(
+                new InitialFeeResult(List.of(
+                        InitialFeeResult.Item.genuinelyNotApplicable("QL", "belongs to payer A"),
+                        InitialFeeResult.Item.genuinelyNotApplicable("DV", "belongs to payer A"),
+                        new InitialFeeResult.Item("THUE", InitialFeeResult.Status.NEEDS_REVIEW, null, "rent review"))),
+                rental));
+
+        // 8. Invalid effectiveFrom / corrupt date range NOT_APPLICABLE -> NEEDS_REVIEW (never COMPLETED)
+        Apartment apt = apartment(5L, "A101", 60.0);
+        Household invalidRangeHh = household(91L, apt, LocalDate.of(2026, 6, 20), LocalDate.of(2026, 6, 10));
+        when(householdRepository.findById(91L)).thenReturn(Optional.of(invalidRangeHh));
+        InitialFeeResult invalidRangeResult = initialFeeService.ensureInitialFees(91L, LocalDate.of(2026, 6, 20));
+        assertTrue(invalidRangeResult.items().stream().allMatch(InitialFeeResult.Item::isInvalidDataOrEffectiveDate));
+        assertEquals(InitialFeeStatus.NEEDS_REVIEW,
+                HouseholdInitialFeeStatusService.aggregate(invalidRangeResult, owner));
+
+        Household validRangeHh = household(92L, apt, LocalDate.of(2026, 6, 10), null);
+        when(householdRepository.findById(92L)).thenReturn(Optional.of(validRangeHh));
+        InitialFeeResult wrongDateResult = initialFeeService.ensureInitialFees(92L, LocalDate.of(2026, 6, 1));
+        assertTrue(wrongDateResult.items().stream().allMatch(InitialFeeResult.Item::isInvalidDataOrEffectiveDate));
+        assertEquals(InitialFeeStatus.NEEDS_REVIEW,
+                HouseholdInitialFeeStatusService.aggregate(wrongDateResult, owner));
+    }
+
+    @Test
+    void retryPendingForPeriodSynchronizesHouseholdStatusAndLeavesNeedsReviewUntouched() {
+        HouseholdInitialFeeStatusService statusSync = new HouseholdInitialFeeStatusService(
+                householdRepository, pendingRequestRepository, billRepository, managementFeePayer);
+        ReflectionTestUtils.setField(initialFeeService, "householdInitialFeeStatusService", statusSync);
+        ReflectionTestUtils.setField(initialFeeService, "clock",
+                Clock.fixed(Instant.parse("2026-06-15T02:00:00Z"), ZoneId.of("Asia/Ho_Chi_Minh")));
+
+        Apartment aptOwner = apartment(5L, "A101", 60.0);
+        Household ownerHh = household(42L, aptOwner, LocalDate.of(2026, 6, 1), null);
+        ownerHh.setOccupancyType(HouseholdOccupancyType.OWNER_OCCUPIED);
+        ownerHh.setInitialFeeStatus(InitialFeeStatus.PENDING);
+
+        Apartment aptRental = apartment(6L, "A102", 55.0);
+        Household rentalHh = household(43L, aptRental, LocalDate.of(2026, 6, 1), null);
+        rentalHh.setOccupancyType(HouseholdOccupancyType.RENTAL);
+        rentalHh.setInitialFeeStatus(InitialFeeStatus.NEEDS_REVIEW);
+
+        PendingInitialFeeRequest ownerQl = pendingRow(1L, 42L, "2026-06", "QL");
+        PendingInitialFeeRequest ownerDv = pendingRow(2L, 42L, "2026-06", "DV");
+        PendingInitialFeeRequest rentalQl = pendingRow(3L, 43L, "2026-06", "QL");
+        PendingInitialFeeRequest rentalRentReview = pendingRow(4L, 43L, "2026-06", "THUE");
+        rentalRentReview.setStatus(PendingInitialFeeStatus.NEEDS_REVIEW);
+
+        FeeCampaign openQl = campaign("QL-2026-06", "QL", "2026-06", 420_000L);
+        FeeCampaign openDv = campaign("DV-2026-06", "DV", "2026-06", 300_000L);
+        Resident head = new Resident();
+        head.setId(99L);
+        HouseholdRepresentativeHistory rep = new HouseholdRepresentativeHistory();
+        rep.setResident(head);
+
+        Bill billOwnerQl = new Bill();
+        billOwnerQl.setId(8001L);
+        billOwnerQl.setStatus(BillStatus.UNPAID);
+        Bill billOwnerDv = new Bill();
+        billOwnerDv.setId(8002L);
+        billOwnerDv.setStatus(BillStatus.UNPAID);
+        Bill billRentalQl = new Bill();
+        billRentalQl.setId(8003L);
+        billRentalQl.setStatus(BillStatus.UNPAID);
+        Bill billRentalDv = new Bill();
+        billRentalDv.setId(8004L);
+        billRentalDv.setStatus(BillStatus.UNPAID);
+
+        when(householdRepository.findById(42L)).thenReturn(Optional.of(ownerHh));
+        when(householdRepository.findByIdForUpdate(42L)).thenReturn(Optional.of(ownerHh));
+        when(householdRepository.findById(43L)).thenReturn(Optional.of(rentalHh));
+        when(householdRepository.findByIdForUpdate(43L)).thenReturn(Optional.of(rentalHh));
+        when(householdRepository.save(any(Household.class))).thenAnswer(inv -> inv.getArgument(0));
+        when(managementFeePayer.findHouseholdId(5L, YearMonth.of(2026, 6))).thenReturn(Optional.of(42L));
+        when(managementFeePayer.findHouseholdId(6L, YearMonth.of(2026, 6))).thenReturn(Optional.of(43L));
+        when(representativeHistoryRepository.findCurrent(eq(42L), any())).thenReturn(Optional.of(rep));
+        when(representativeHistoryRepository.findCurrent(eq(43L), any())).thenReturn(Optional.of(rep));
+        when(billService.saveBill(any(BillDTO.class))).thenReturn(true);
+        when(pendingRequestRepository.save(any(PendingInitialFeeRequest.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        // Phase 1: Only QL campaign opens -> ownerHh still has DV WAITING_FOR_PERIOD so stays PENDING;
+        // rentalHh gets QL issued independently while THUE stays NEEDS_REVIEW (never retried), so rentalHh stays NEEDS_REVIEW.
+        when(pendingRequestRepository.findByBillingPeriodAndFeeCodeAndStatusOrderByIdAsc(
+                "2026-06", "QL", PendingInitialFeeStatus.WAITING_FOR_PERIOD))
+                .thenReturn(List.of(ownerQl, rentalQl));
+        when(feeCampaignRepository.findFirstByBillingPeriodAndFeeCodeAndMandatoryTrueAndStatusOrderByIdAsc(
+                "2026-06", "QL", FeeCampaignStatus.OPEN)).thenReturn(Optional.of(openQl));
+        when(billRepository.findByIssueApartmentIdAndBillingPeriodAndFeeCode(5L, "2026-06", "QL"))
+                .thenReturn(Optional.empty(), Optional.of(billOwnerQl), Optional.of(billOwnerQl));
+        when(billRepository.findByIssueApartmentIdAndBillingPeriodAndFeeCode(5L, "2026-06", "DV"))
+                .thenReturn(Optional.empty());
+        when(billRepository.findByIssueApartmentIdAndBillingPeriodAndFeeCode(6L, "2026-06", "QL"))
+                .thenReturn(Optional.empty(), Optional.of(billRentalQl), Optional.of(billRentalQl));
+        when(billRepository.findByIssueApartmentIdAndBillingPeriodAndFeeCode(6L, "2026-06", "DV"))
+                .thenReturn(Optional.of(billRentalDv));
+        when(pendingRequestRepository.findByHouseholdIdAndBillingPeriodAndFeeCode(42L, "2026-06", "QL"))
+                .thenReturn(Optional.of(ownerQl));
+        when(pendingRequestRepository.findByHouseholdIdAndBillingPeriodAndFeeCode(43L, "2026-06", "QL"))
+                .thenReturn(Optional.of(rentalQl));
+        when(pendingRequestRepository.findByHouseholdIdAndBillingPeriod(42L, "2026-06"))
+                .thenReturn(List.of(ownerQl, ownerDv));
+        when(pendingRequestRepository.findByHouseholdIdAndBillingPeriod(43L, "2026-06"))
+                .thenReturn(List.of(rentalQl, rentalRentReview));
+
+        initialFeeService.retryPendingForPeriod(YearMonth.of(2026, 6), "QL");
+        assertEquals(PendingInitialFeeStatus.COMPLETED, ownerQl.getStatus());
+        assertEquals(InitialFeeStatus.PENDING, ownerHh.getInitialFeeStatus());
+        assertEquals(PendingInitialFeeStatus.COMPLETED, rentalQl.getStatus());
+        assertEquals(PendingInitialFeeStatus.NEEDS_REVIEW, rentalRentReview.getStatus());
+        assertEquals(InitialFeeStatus.NEEDS_REVIEW, rentalHh.getInitialFeeStatus());
+
+        // Phase 2: DV campaign opens -> ownerHh now has both QL and DV valid bills -> transitions to COMPLETED!
+        when(pendingRequestRepository.findByBillingPeriodAndFeeCodeAndStatusOrderByIdAsc(
+                "2026-06", "DV", PendingInitialFeeStatus.WAITING_FOR_PERIOD))
+                .thenReturn(List.of(ownerDv));
+        when(feeCampaignRepository.findFirstByBillingPeriodAndFeeCodeAndMandatoryTrueAndStatusOrderByIdAsc(
+                "2026-06", "DV", FeeCampaignStatus.OPEN)).thenReturn(Optional.of(openDv));
+        when(billRepository.findByIssueApartmentIdAndBillingPeriodAndFeeCode(5L, "2026-06", "QL"))
+                .thenReturn(Optional.of(billOwnerQl));
+        when(billRepository.findByIssueApartmentIdAndBillingPeriodAndFeeCode(5L, "2026-06", "DV"))
+                .thenReturn(Optional.empty(), Optional.of(billOwnerDv), Optional.of(billOwnerDv));
+        when(pendingRequestRepository.findByHouseholdIdAndBillingPeriodAndFeeCode(42L, "2026-06", "DV"))
+                .thenReturn(Optional.of(ownerDv));
+        when(pendingRequestRepository.findByHouseholdIdAndBillingPeriod(42L, "2026-06"))
+                .thenReturn(List.of(ownerQl, ownerDv));
+
+        initialFeeService.retryPendingForPeriod(YearMonth.of(2026, 6), "DV");
+        assertEquals(PendingInitialFeeStatus.COMPLETED, ownerDv.getStatus());
+        assertEquals(InitialFeeStatus.COMPLETED, ownerHh.getInitialFeeStatus());
     }
 
     private PendingInitialFeeRequest pendingRow(long id, long householdId, String period, String feeCode) {

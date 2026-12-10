@@ -29,9 +29,11 @@ import java.time.LocalDateTime;
 import java.time.YearMonth;
 import java.time.ZoneId;
 import java.util.ArrayList;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
+import java.util.Set;
 
 @Service
 public class DefaultInitialFeeService implements InitialFeeService {
@@ -52,6 +54,9 @@ public class DefaultInitialFeeService implements InitialFeeService {
 
     @Autowired(required = false)
     private HouseholdOccupancyLookup householdOccupancyLookup;
+
+    @Autowired(required = false)
+    private HouseholdInitialFeeStatusService householdInitialFeeStatusService;
 
     @Autowired(required = false)
     private Clock clock;
@@ -116,8 +121,8 @@ public class DefaultInitialFeeService implements InitialFeeService {
         }
         if (household.getEndDate() != null && household.getEndDate().isBefore(household.getStartDate())) {
             List<InitialFeeResult.Item> invalidRange = MANDATORY_PERIODIC_CODES.stream()
-                    .map(code -> new InitialFeeResult.Item(
-                            code, InitialFeeResult.Status.NOT_APPLICABLE, null, "Khoảng thời gian cư trú của hộ không hợp lệ"))
+                    .map(code -> InitialFeeResult.Item.invalidNotApplicable(
+                            code, "Khoảng thời gian cư trú của hộ không hợp lệ"))
                     .toList();
             return new InitialFeeResult(invalidRange);
         }
@@ -126,14 +131,14 @@ public class DefaultInitialFeeService implements InitialFeeService {
         if (effectiveFrom.isBefore(household.getStartDate())) {
             String reason = "Ngày tính phí " + effectiveFrom + " trước ngày hộ bắt đầu cư trú có hiệu lực " + household.getStartDate();
             List<InitialFeeResult.Item> premature = MANDATORY_PERIODIC_CODES.stream()
-                    .map(code -> new InitialFeeResult.Item(code, InitialFeeResult.Status.NOT_APPLICABLE, null, reason))
+                    .map(code -> InitialFeeResult.Item.invalidNotApplicable(code, reason))
                     .toList();
             return new InitialFeeResult(premature);
         }
         if (household.getEndDate() != null && effectiveFrom.isAfter(household.getEndDate())) {
             String reason = "Ngày tính phí " + effectiveFrom + " sau ngày hộ kết thúc cư trú " + household.getEndDate();
             List<InitialFeeResult.Item> expired = MANDATORY_PERIODIC_CODES.stream()
-                    .map(code -> new InitialFeeResult.Item(code, InitialFeeResult.Status.NOT_APPLICABLE, null, reason))
+                    .map(code -> InitialFeeResult.Item.invalidNotApplicable(code, reason))
                     .toList();
             return new InitialFeeResult(expired);
         }
@@ -146,18 +151,18 @@ public class DefaultInitialFeeService implements InitialFeeService {
                     + " theo ngày bắt đầu cư trú " + household.getStartDate()
                     + ", không áp dụng cho kỳ " + requestedPeriod;
             List<InitialFeeResult.Item> wrongPeriod = MANDATORY_PERIODIC_CODES.stream()
-                    .map(code -> new InitialFeeResult.Item(code, InitialFeeResult.Status.NOT_APPLICABLE, null, reason))
+                    .map(code -> InitialFeeResult.Item.invalidNotApplicable(code, reason))
                     .toList();
             return new InitialFeeResult(wrongPeriod);
         }
 
         // R13: Never issue bills before the household's actual move-in date arrives.
         LocalDate today = LocalDate.now(effectiveClock());
-        if (household.getStartDate().isAfter(today)) {
-            String reason = "Chưa đến ngày hộ bắt đầu cư trú có hiệu lực (" + household.getStartDate() + ")";
+        if (effectiveFrom.isAfter(today)) {
+            String reason = "Chưa đến ngày tính phí có hiệu lực (" + effectiveFrom + ")";
             List<InitialFeeResult.Item> waitingItems = new ArrayList<>();
             for (String feeCode : MANDATORY_PERIODIC_CODES) {
-                upsertPending(household.getId(), household.getStartDate(), periodText, feeCode,
+                upsertPending(household.getId(), effectiveFrom, periodText, feeCode,
                         PendingInitialFeeStatus.WAITING_FOR_PERIOD, null, reason);
                 waitingItems.add(new InitialFeeResult.Item(
                         feeCode, InitialFeeResult.Status.WAITING_FOR_PERIOD, null, reason));
@@ -181,12 +186,12 @@ public class DefaultInitialFeeService implements InitialFeeService {
             }
         } else {
             for (String feeCode : MANDATORY_PERIODIC_CODES) {
-                items.add(processPeriodicFee(household, apartment, household.getStartDate(), period, feeCode));
+                items.add(processPeriodicFee(household, apartment, effectiveFrom, period, feeCode));
             }
         }
 
         // Evaluate RENTAL review independently of QL/DV payer selection so a mid-period replacement tenant still gets THUE review.
-        appendRentalReviewIfApplicable(household, household.getStartDate(), periodText, items);
+        appendRentalReviewIfApplicable(household, effectiveFrom, periodText, items);
 
         return new InitialFeeResult(items);
     }
@@ -225,16 +230,17 @@ public class DefaultInitialFeeService implements InitialFeeService {
                         periodText, normalizedCode, PendingInitialFeeStatus.WAITING_FOR_PERIOD);
 
         List<InitialFeeResult.Item> results = new ArrayList<>();
+        Set<Long> touchedHouseholdIds = new LinkedHashSet<>();
         for (PendingInitialFeeRequest pending : waiting) {
             Optional<Household> householdOpt = householdRepository.findById(pending.getHouseholdId());
             if (householdOpt.isEmpty()) {
                 String reason = "Hộ dự kiến không còn tồn tại (lịch cư trú đã hủy)";
                 markPendingStatus(pending, PendingInitialFeeStatus.SKIPPED, null, reason);
-                results.add(new InitialFeeResult.Item(
-                        normalizedCode, InitialFeeResult.Status.NOT_APPLICABLE, null, reason));
+                results.add(InitialFeeResult.Item.genuinelyNotApplicable(normalizedCode, reason));
                 continue;
             }
             Household household = householdOpt.get();
+            touchedHouseholdIds.add(household.getId());
             Apartment apartment = household.getApartment();
             if (apartment == null || apartment.getId() == null) {
                 String reason = "Hộ gốc thiếu liên kết căn hộ khi lập bù";
@@ -252,18 +258,25 @@ public class DefaultInitialFeeService implements InitialFeeService {
                         normalizedCode, InitialFeeResult.Status.NEEDS_REVIEW, null, reason));
                 continue;
             }
-            if (!isHouseholdActiveInPeriod(household, period)
-                    || !YearMonth.from(household.getStartDate()).equals(period)) {
-                String reason = "Lịch cư trú của hộ đã thay đổi, không còn thuộc kỳ ban đầu " + periodText;
+            LocalDate effectiveFrom = pending.getEffectiveFrom();
+            if (effectiveFrom == null) {
+                String reason = "Yêu cầu lập phí thiếu ngày hiệu lực";
+                markPendingStatus(pending, PendingInitialFeeStatus.NEEDS_REVIEW, null, reason);
+                results.add(new InitialFeeResult.Item(normalizedCode, InitialFeeResult.Status.NEEDS_REVIEW, null, reason));
+                continue;
+            }
+            if (!YearMonth.from(household.getStartDate()).equals(period)
+                    || !YearMonth.from(effectiveFrom).equals(period)
+                    || effectiveFrom.isBefore(household.getStartDate())
+                    || (household.getEndDate() != null && effectiveFrom.isAfter(household.getEndDate()))) {
+                String reason = "Ngày tính phí " + effectiveFrom + " không còn phù hợp với lịch cư trú hoặc kỳ " + periodText;
                 markPendingStatus(pending, PendingInitialFeeStatus.SKIPPED, null, reason);
-                results.add(new InitialFeeResult.Item(
-                        normalizedCode, InitialFeeResult.Status.NOT_APPLICABLE, null, reason));
+                results.add(InitialFeeResult.Item.invalidNotApplicable(normalizedCode, reason));
                 continue;
             }
             LocalDate today = LocalDate.now(effectiveClock());
-            if (household.getStartDate().isAfter(today)) {
-                String reason = "Chưa đến ngày hộ bắt đầu cư trú có hiệu lực (" + household.getStartDate() + ")";
-                pending.setEffectiveFrom(household.getStartDate());
+            if (effectiveFrom.isAfter(today)) {
+                String reason = "Chưa đến ngày tính phí có hiệu lực (" + effectiveFrom + ")";
                 markPendingStatus(pending, PendingInitialFeeStatus.WAITING_FOR_PERIOD, null, reason);
                 results.add(new InitialFeeResult.Item(
                         normalizedCode, InitialFeeResult.Status.WAITING_FOR_PERIOD, null, reason));
@@ -288,21 +301,16 @@ public class DefaultInitialFeeService implements InitialFeeService {
             }
 
             results.add(processPeriodicFee(
-                    household, apartment, household.getStartDate(), period, normalizedCode));
+                    household, apartment, effectiveFrom, period, normalizedCode));
+        }
+        if (householdInitialFeeStatusService != null && !touchedHouseholdIds.isEmpty()) {
+            Clock currentClock = effectiveClock();
+            for (Long touchedHouseholdId : touchedHouseholdIds) {
+                householdInitialFeeStatusService.synchronizeAfterRetry(
+                        touchedHouseholdId, currentClock, householdOccupancyLookup);
+            }
         }
         return results;
-    }
-
-    private boolean isHouseholdActiveInPeriod(Household household, YearMonth period) {
-        if (household.getStartDate() == null) {
-            return false;
-        }
-        LocalDate firstDay = period.atDay(1);
-        LocalDate lastDay = period.atEndOfMonth();
-        boolean startedBeforeOrInPeriod = !household.getStartDate().isAfter(lastDay);
-        boolean endedOnOrAfterStart = household.getEndDate() == null || !household.getEndDate().isBefore(firstDay);
-        boolean validRange = household.getEndDate() == null || !household.getEndDate().isBefore(household.getStartDate());
-        return startedBeforeOrInPeriod && endedOnOrAfterStart && validRange;
     }
 
     private InitialFeeResult.Item resolveNonPayerOutcome(
@@ -317,10 +325,8 @@ public class DefaultInitialFeeService implements InitialFeeService {
                     existingBill.getId(),
                     "Căn hộ đã có hóa đơn kỳ " + periodText + " thuộc hộ chịu phí ID=" + actualPayerId);
         }
-        return new InitialFeeResult.Item(
+        return InitialFeeResult.Item.genuinelyNotApplicable(
                 feeCode,
-                InitialFeeResult.Status.NOT_APPLICABLE,
-                null,
                 "Kỳ " + periodText + " thuộc hộ chịu phí khác (ID=" + actualPayerId + ")");
     }
 

@@ -386,7 +386,7 @@ public class BillService {
         Household payer = householdRepository.findById(payerId.get()).orElseThrow();
         LocalDate today = LocalDate.now(effectiveClock());
         if (payer.getStartDate() != null && payer.getStartDate().isAfter(today)) {
-            if (!requireHouseholdSnapshot) return true;
+            if (!requireHouseholdSnapshot) return false;
             throw new IllegalArgumentException(
                     "Chưa đến ngày hộ bắt đầu cư trú có hiệu lực (" + payer.getStartDate() + ")");
         }

@@ -13,14 +13,18 @@ import com.example.demo.dto.BillDTO;
 import java.time.YearMonth;
 import java.util.ArrayList;
 import java.util.concurrent.CyclicBarrier;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import com.example.demo.entity.Apartment;
 import com.example.demo.entity.Bill;
 import com.example.demo.entity.Resident;
 import com.example.demo.entity.User;
 import com.example.demo.enums.BillStatus;
 import com.example.demo.enums.BillType;
+import com.example.demo.enums.HouseholdOccupancyType;
+import com.example.demo.enums.InitialFeeStatus;
 import com.example.demo.enums.PaymentMethod;
 import com.example.demo.enums.HeadChangeRequestStatus;
 import com.example.demo.enums.ResidenceType;
@@ -42,6 +46,7 @@ import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMock
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.test.web.servlet.MockMvc;
@@ -92,6 +97,7 @@ class HouseholdBillingIntegrationTests {
     @Autowired JwtService jwt;
     @Autowired MockMvc mvc;
     @Autowired JdbcTemplate sql;
+    @Autowired TransactionTemplate transactions;
 
     @Test
     void cancellationRejectsAnotherFutureStayForTheSameResident() {
@@ -474,6 +480,51 @@ class HouseholdBillingIntegrationTests {
             ReflectionTestUtils.setField(initialFeeService, "householdOccupancyLookup", previousLookup);
         }
     }
+    @Test
+    void contributionWaitsForConcurrentCloseAndRejectsClosedCampaign() throws Exception {
+        Apartment unit = apartment();
+        long household = create(unit, resident(), START, null);
+        String code = "DG_" + UUID.randomUUID().toString().substring(0, 8);
+        feeTypes.createFeeType(code, "Đóng góp", "đợt", null, false, null);
+        var campaign = feeCampaigns.createCampaign(code, "Đóng góp", code, YearMonth.from(TODAY),
+                TODAY.plusDays(10), null, false, null).campaign();
+        var item = new BillDTO();
+        item.setApartmentNumber(unit.getApartmentNumber());
+        item.setHouseholdId(household);
+        item.setBillType(BillType.CONTRIBUTION);
+        item.setDescription("Đóng góp thử");
+        item.setAmount(25_000d);
+        item.setDueDate(TODAY.plusDays(10));
+        item.setCampaignId(code);
+        item.setParticipationConfirmed(true);
+
+        var worker = Executors.newSingleThreadExecutor();
+        try {
+            var issuance = transactions.execute(status -> {
+                feeCampaigns.closeCampaign(campaign.getId());
+                var started = new CountDownLatch(1);
+                var attempt = worker.submit(() -> {
+                    started.countDown();
+                    return billing.saveBill(item);
+                });
+                try {
+                    assertThat(started.await(5, TimeUnit.SECONDS)).isTrue();
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                    throw new IllegalStateException(e);
+                }
+                assertThatThrownBy(() -> attempt.get(500, TimeUnit.MILLISECONDS)).isInstanceOf(TimeoutException.class);
+                return attempt;
+            });
+            assertThatThrownBy(() -> issuance.get(5, TimeUnit.SECONDS))
+                    .hasCauseInstanceOf(IllegalArgumentException.class)
+                    .hasRootCauseMessage("Đợt đóng góp không ở trạng thái đang mở (OPEN): " + code);
+            assertThat(bills.existsByHouseholdIdAndCampaignId(household, code)).isFalse();
+        } finally {
+            worker.shutdownNow();
+        }
+    }
+
     @Test
     void contributionRequiresParticipationAndDistinguishesCampaigns() {
         Apartment unit = apartment();
@@ -967,6 +1018,141 @@ class HouseholdBillingIntegrationTests {
         String reopenPath = campaignsPath + "/" + volCampaign.getId() + "/reopen";
         mvc.perform(post(reopenPath).servletPath(reopenPath).header("Authorization", firstAdmin))
                 .andExpect(status().isConflict());
+    }
+
+    @Test
+    void int06b1SynchronizesHouseholdInitialFeeStatusAcrossCreationEffectiveDateAndCampaignRetries() throws Exception {
+        String admin = token(account(resident(), "ADMIN"));
+        int isolatedPastYear = 1960 + Math.floorMod(UUID.randomUUID().hashCode(), 55);
+        YearMonth period = YearMonth.of(isolatedPastYear, 5);
+        String periodText = period.toString();
+
+        ensureActiveMandatoryFeeType("QL", "Phí quản lý", "m2/tháng", 7_000L);
+        ensureActiveMandatoryFeeType("DV", "Phí dịch vụ", "m2/tháng", 15_000L);
+
+        Clock dayTenClock = Clock.fixed(period.atDay(10).atTime(9, 0).atZone(VN_ZONE).toInstant(), VN_ZONE);
+        Clock dayTwentyClock = Clock.fixed(period.atDay(20).atTime(9, 0).atZone(VN_ZONE).toInstant(), VN_ZONE);
+        Object prevHouseholdClock = ReflectionTestUtils.getField(households, "projectClock");
+        Object prevInitialClock = ReflectionTestUtils.getField(initialFeeService, "clock");
+        Object prevBillingClock = ReflectionTestUtils.getField(billing, "clock");
+        ReflectionTestUtils.setField(households, "projectClock", dayTenClock);
+        ReflectionTestUtils.setField(initialFeeService, "clock", dayTenClock);
+        ReflectionTestUtils.setField(billing, "clock", dayTenClock);
+
+        Long qlCampaignId = null;
+        Long dvCampaignId = null;
+        try {
+            Apartment aptOwner = apartment();
+            aptOwner.setArea(60.0);
+            apartments.saveAndFlush(aptOwner);
+            Resident ownerHead = resident();
+
+            // 1) Active OWNER_OCCUPIED created before campaigns open -> PENDING, exposed on HouseholdResponse
+            long hhOwner = households.createHouseholdWithHead(
+                    aptOwner.getId(), ownerHead.getId(), period.atDay(1), PERMANENT, null,
+                    HouseholdOccupancyType.OWNER_OCCUPIED).getId();
+            assertThat(householdRows.findById(hhOwner).orElseThrow().getInitialFeeStatus())
+                    .isEqualTo(InitialFeeStatus.PENDING);
+            String historyPath = "/api/admin/apartments/" + aptOwner.getId() + "/households";
+            mvc.perform(get(historyPath).servletPath(historyPath).header("Authorization", admin))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$[0].initialFeeStatus").value("PENDING"));
+
+            // Adding an ordinary member does not duplicate pending rows or create bills prematurely
+            households.addMember(hhOwner, resident().getId(), period.atDay(3), null, PERMANENT, null);
+            assertThat(bills.findByApartmentNumber(aptOwner.getApartmentNumber())).isEmpty();
+
+            // 2) Future-scheduled household (May 20 on May 10 clock) stays PENDING even after campaigns open
+            Apartment aptScheduled = apartment();
+            aptScheduled.setArea(50.0);
+            apartments.saveAndFlush(aptScheduled);
+            long hhScheduled = households.createHouseholdWithHead(
+                    aptScheduled.getId(), resident().getId(), period.atDay(20), PERMANENT, null,
+                    HouseholdOccupancyType.OWNER_OCCUPIED).getId();
+            assertThat(householdRows.findById(hhScheduled).orElseThrow().getInitialFeeStatus())
+                    .isEqualTo(InitialFeeStatus.PENDING);
+
+            // 3) Opening ONLY QL campaign retries QL for hhOwner, but DV is still waiting -> hhOwner stays PENDING
+            String suffix = UUID.randomUUID().toString().substring(0, 8);
+            qlCampaignId = feeCampaigns.createCampaign(
+                    "QL-" + periodText + "-" + suffix, "QL " + periodText, "QL",
+                    period, period.atDay(28), 420_000L, true, "INT-06B.1 QL").campaign().getId();
+            assertThat(bills.findByIssueApartmentIdAndBillingPeriodAndFeeCode(aptOwner.getId(), periodText, "QL"))
+                    .isPresent();
+            assertThat(householdRows.findById(hhOwner).orElseThrow().getInitialFeeStatus())
+                    .isEqualTo(InitialFeeStatus.PENDING);
+
+            // 4) Opening DV campaign completes all applicable fees for hhOwner -> Household transitions to COMPLETED!
+            dvCampaignId = feeCampaigns.createCampaign(
+                    "DV-" + periodText + "-" + suffix, "DV " + periodText, "DV",
+                    period, period.atDay(28), 300_000L, true, "INT-06B.1 DV").campaign().getId();
+            assertThat(bills.findByIssueApartmentIdAndBillingPeriodAndFeeCode(aptOwner.getId(), periodText, "DV"))
+                    .isPresent();
+            assertThat(householdRows.findById(hhOwner).orElseThrow().getInitialFeeStatus())
+                    .isEqualTo(InitialFeeStatus.COMPLETED);
+            mvc.perform(get(historyPath).servletPath(historyPath).header("Authorization", admin))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$[0].initialFeeStatus").value("COMPLETED"));
+
+            // hhScheduled (May 20) still has 0 bills and stays PENDING on May 10 (R13)
+            assertThat(bills.findByApartmentNumber(aptScheduled.getApartmentNumber())).isEmpty();
+            assertThat(householdRows.findById(hhScheduled).orElseThrow().getInitialFeeStatus())
+                    .isEqualTo(InitialFeeStatus.PENDING);
+
+            // 5) RENTAL household created while campaigns are OPEN gets QL & DV bills + THUE NEEDS_REVIEW -> Household NEEDS_REVIEW
+            Apartment aptRental = apartment();
+            aptRental.setArea(55.0);
+            apartments.saveAndFlush(aptRental);
+            long hhRental = households.createHouseholdWithHead(
+                    aptRental.getId(), resident().getId(), period.atDay(5), PERMANENT, null,
+                    HouseholdOccupancyType.RENTAL).getId();
+            assertThat(bills.findByApartmentNumber(aptRental.getApartmentNumber())).hasSize(2);
+            assertThat(householdRows.findById(hhRental).orElseThrow().getInitialFeeStatus())
+                    .isEqualTo(InitialFeeStatus.NEEDS_REVIEW);
+            assertThat(pendingInitialFees.findByHouseholdIdAndBillingPeriodAndFeeCode(hhRental, periodText, "THUE"))
+                    .isPresent()
+                    .get()
+                    .satisfies(p -> assertThat(p.getStatus()).isEqualTo(PendingInitialFeeStatus.NEEDS_REVIEW));
+
+            // 6) Advance clock to May 20: synchronizeApartmentStatuses activates hhScheduled -> bills issued & COMPLETED,
+            // while hhRental (NEEDS_REVIEW) is NOT re-billed or overwritten
+            ReflectionTestUtils.setField(households, "projectClock", dayTwentyClock);
+            ReflectionTestUtils.setField(initialFeeService, "clock", dayTwentyClock);
+            ReflectionTestUtils.setField(billing, "clock", dayTwentyClock);
+
+            households.synchronizeApartmentStatuses(period.atDay(20));
+
+            assertThat(bills.findByApartmentNumber(aptScheduled.getApartmentNumber())).hasSize(2);
+            assertThat(householdRows.findById(hhScheduled).orElseThrow().getInitialFeeStatus())
+                    .isEqualTo(InitialFeeStatus.COMPLETED);
+            assertThat(bills.findByApartmentNumber(aptRental.getApartmentNumber())).hasSize(2);
+            assertThat(householdRows.findById(hhRental).orElseThrow().getInitialFeeStatus())
+                    .isEqualTo(InitialFeeStatus.NEEDS_REVIEW);
+        } finally {
+            if (qlCampaignId != null) {
+                feeCampaigns.closeCampaign(qlCampaignId);
+            }
+            if (dvCampaignId != null) {
+                feeCampaigns.closeCampaign(dvCampaignId);
+            }
+            ReflectionTestUtils.setField(households, "projectClock", prevHouseholdClock);
+            ReflectionTestUtils.setField(initialFeeService, "clock", prevInitialClock);
+            ReflectionTestUtils.setField(billing, "clock", prevBillingClock);
+        }
+    }
+
+    private void ensureActiveMandatoryFeeType(String code, String name, String unit, long defaultAmount) {
+        try {
+            feeTypes.createFeeType(code, name, unit, defaultAmount, true, "INT-06B.1 fixture");
+        } catch (IllegalStateException ignored) {
+            feeTypes.listFeeTypes(null, false).stream()
+                    .filter(t -> code.equalsIgnoreCase(t.getFeeCode()) && (!t.isActive() || !t.isMandatory()))
+                    .findFirst()
+                    .ifPresent(t -> feeTypes.updateFeeType(
+                            t.getId(), t.getName(), t.getUnit(),
+                            t.getDefaultAmount() != null ? t.getDefaultAmount() : defaultAmount,
+                            true, true, t.getDescription()));
+        }
     }
     private Apartment apartment() {
         Apartment apartment = new Apartment();

@@ -17,4 +17,8 @@ public interface PendingInitialFeeRequestRepository extends JpaRepository<Pendin
             String billingPeriod, String feeCode, PendingInitialFeeStatus status);
 
     List<PendingInitialFeeRequest> findByStatusOrderByIdAsc(PendingInitialFeeStatus status);
+
+    List<PendingInitialFeeRequest> findByHouseholdId(Long householdId);
+
+    List<PendingInitialFeeRequest> findByHouseholdIdAndBillingPeriod(Long householdId, String billingPeriod);
 }
