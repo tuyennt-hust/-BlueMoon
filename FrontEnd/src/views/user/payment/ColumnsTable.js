@@ -23,7 +23,6 @@ import {
     Link,
   } from '@chakra-ui/react';
   import * as React from 'react';
-  import { useToast } from '@chakra-ui/react';
   import { HStack } from '@chakra-ui/react';
   import { WarningIcon } from '@chakra-ui/icons';
   import {
@@ -33,7 +32,6 @@ import {
     getSortedRowModel,
     useReactTable,
   } from '@tanstack/react-table';
-  import axios from 'axios';
   import { MdCheckCircle, MdCancel, MdHourglassEmpty, MdAutorenew } from 'react-icons/md';
   // Custom components
   import Card from 'components/card/Card';
@@ -41,73 +39,25 @@ import {
   import PaymentModal from './PaymentModal';
   
   const columnHelper = createColumnHelper();
-  const API_BASE_URL = process.env.REACT_APP_API_BASE_URL;
   
   export default function BillPaymentTable({ tableData, columnsConfig, refreshData }) {
     const [sorting, setSorting] = React.useState([]);
     const textColor = useColorModeValue('secondaryGray.900', 'white');
     const borderColor = useColorModeValue('gray.200', 'whiteAlpha.100');
-    const toast = useToast();
     const [data, setData] = React.useState([]);
     const [originalData, setOriginalData] = React.useState([]);
-    const [error, setError] = React.useState('');
     const [currentPage, setCurrentPage] = React.useState(1);
     const [isVisible, setIsVisible] = React.useState(true);
     const rowsPerPage = 5;
-    const [mode, setMode] = React.useState('');
     const [selectedBillId, setSelectedBillId] = React.useState(null);
     const [selectedContent, setSelectedContent] = React.useState('');
     const { isOpen, onOpen, onClose } = useDisclosure(); // For PaymentModal
     const contentDisclosure = useDisclosure(); // For content view modal
-    const [newPayment, setNewPayment] = React.useState({
-      title: '',
-      content: '',
-      type: 'Payment',
-    });
-  
-    const handleSubmit = async (formData) => {
-      setError([]);
-      try {
-        const token = localStorage.getItem('token');
-        if (!token) {
-          throw new Error('Authentication failed: No token found!');
-        }
-  
-        const response = await axios.post(
-          `${API_BASE_URL}/api/payments/process`,
-          formData,
-          {
-            headers: {
-              Authorization: `Bearer ${token}`,
-              'Content-Type': 'application/json',
-            },
-          },
-        );
-  
-        if (response.status === 200) {
-          toast({
-            title: 'Payment Submitted!',
-            description: 'Your payment has been successfully submitted.',
-            status: 'success',
-            duration: 2000,
-            isClosable: true,
-          });
-          refreshData();
-          onClose();
-        }
-      } catch (err) {
-        console.error('Submit Error:', err);
-        const errorMessage = err.response?.data?.message || 'Error in server, please try later.';
-        setError([errorMessage]);
-        toast({
-          title: 'Payment Failed!',
-          description: errorMessage,
-          status: 'error',
-          duration: 2000,
-          isClosable: true,
-        });
-      }
-    };
+
+    const closePaymentModal = React.useCallback(() => {
+      onClose();
+      refreshData();
+    }, [onClose, refreshData]);
   
     React.useEffect(() => {
       if (Array.isArray(tableData)) {
@@ -269,7 +219,6 @@ import {
               isDisabled={isDisabled}
               onClick={() => {
                 setSelectedBillId(row.id);
-                setMode('pay');
                 onOpen();
               }}
             >
@@ -413,7 +362,8 @@ import {
   
             <PaymentModal
             isOpen={isOpen}
-            onClose={onClose}
+            onClose={closePaymentModal}
+            onPaymentConfirmed={closePaymentModal}
             id={selectedBillId}
             />
   

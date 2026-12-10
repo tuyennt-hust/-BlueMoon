@@ -327,7 +327,7 @@ public class BillService {
         
         bill.setPaymentReferenceCode(referenceCode);
         billRepository.save(bill);
-        
+
         sendBillNotification(bill);
         
         if (lockedApartment != null) {
@@ -679,14 +679,14 @@ public class BillService {
         if (bill.isCancelled()) {
             throw new IllegalStateException("Hóa đơn đã bị hủy, không thể tạo lại mã tham chiếu");
         }
-        
+
         String timestamp = LocalDateTime.now(effectiveClock()).format(DateTimeFormatter.ofPattern("yyyyMMddHHmmss"));
         String referenceCode = String.format("RF%s%s", billId, timestamp);
         bill.setPaymentReferenceCode(referenceCode);
         bill.setQrCodeUrl(null);
         bill.setPaymentError(null);
         billRepository.save(bill);
-        
+
         return bill;
     }
 

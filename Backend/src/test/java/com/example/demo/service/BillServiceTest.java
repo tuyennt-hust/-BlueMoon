@@ -2,6 +2,9 @@ package com.example.demo.service;
 
 import com.example.demo.dto.BillDTO;
 import com.example.demo.entity.Apartment;
+import com.example.demo.entity.Household;
+import com.example.demo.entity.HouseholdRepresentativeHistory;
+import com.example.demo.entity.Resident;
 import com.example.demo.enums.ApartmentStatus;
 import com.example.demo.enums.BillType;
 import com.example.demo.repository.ApartmentRepository;
@@ -17,12 +20,13 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.time.YearMonth;
 import java.util.HashSet;
 import java.util.Optional;
 
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.anyLong;
-import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.atLeastOnce;
 import static org.mockito.Mockito.when;
@@ -37,6 +41,7 @@ class BillServiceTest {
     @Mock private HouseholdRepresentativeHistoryRepository representativeHistoryRepository;
     @Mock private ApartmentFeeUnitService apartmentFeeUnitService;
     @Mock private ApartmentService apartmentService;
+    @Mock private ManagementFeePayer managementFeePayer;
 
     @InjectMocks private BillService billService;
 
@@ -48,13 +53,26 @@ class BillServiceTest {
         apartment.setStatus(ApartmentStatus.VACANT);
         apartment.setBillIds(new HashSet<>());
         apartment.setResidentIds(new HashSet<>());
-        BillDTO request = new BillDTO("A-7", BillType.FIXED_COST,
-                "Phí quản lý", 100_000.0, LocalDate.now().plusDays(10));
+        BillDTO request = new BillDTO();
+        request.setApartmentNumber("A-7");
+        request.setBillType(BillType.FIXED_COST);
+        request.setDescription("Phí quản lý");
+        request.setAmount(100_000.0);
+        request.setDueDate(LocalDate.now().plusDays(10));
 
         when(apartmentService.lockApartmentByNumber("A-7")).thenReturn(apartment);
-        when(apartmentRepository.findByApartmentNumber("A-7")).thenReturn(apartment);
-        when(householdRepository.findHouseholdOnDate(anyLong(), any(LocalDate.class)))
-                .thenReturn(Optional.empty());
+        Household household = new Household();
+        household.setId(42L);
+        household.setApartment(apartment);
+        household.setStartDate(LocalDate.now().minusMonths(1));
+        Resident representative = new Resident();
+        representative.setId(88L);
+        HouseholdRepresentativeHistory history = new HouseholdRepresentativeHistory();
+        history.setResident(representative);
+        when(managementFeePayer.findHouseholdId(eq(7L), any(YearMonth.class))).thenReturn(Optional.of(42L));
+        when(householdRepository.findById(42L)).thenReturn(Optional.of(household));
+        when(representativeHistoryRepository.findCurrent(eq(42L), any(LocalDateTime.class)))
+                .thenReturn(Optional.of(history));
 
         billService.saveBill(request);
 
