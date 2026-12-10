@@ -19,9 +19,13 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.security.access.AccessDeniedException;
+import org.springframework.test.util.ReflectionTestUtils;
 
+import java.time.Clock;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -252,6 +256,41 @@ class PaymentServiceTest {
         assertThrows(IllegalArgumentException.class, () -> paymentService.statistics(
                 LocalDate.of(2026, 12, 2), LocalDate.of(2026, 12, 1), false));
         verifyNoInteractions(billService, transactionRepository);
+    }
+
+    @Test
+    void dateRangeStatisticsExcludeUndatedBillsFromPeriodAndReportThemSeparately() {
+        Bill undated = bill(5L, 42L, "RF005", 750d, BillStatus.UNPAID, null);
+        Bill dated = bill(6L, 42L, "RF006", 500d, BillStatus.UNPAID, LocalDate.of(2026, 12, 10));
+        when(billService.getAllBills()).thenReturn(List.of(undated, dated));
+        when(transactionRepository.findByStatus(PaymentTransactionStatus.SUCCESS)).thenReturn(List.of());
+
+        Map<String, Object> result = paymentService.statistics(
+                LocalDate.of(2026, 12, 1), LocalDate.of(2026, 12, 31), false);
+
+        @SuppressWarnings("unchecked") Map<String, Long> invoicePeriod = (Map<String, Long>) result.get("invoiceDuePeriod");
+        @SuppressWarnings("unchecked") Map<String, Long> undatedSummary = (Map<String, Long>) result.get("undatedBills");
+        assertEquals(500L, invoicePeriod.get("receivable"));
+        assertEquals(750L, undatedSummary.get("receivable"));
+    }
+
+    @Test
+    void defaultStatisticsPeriodUsesVietnamClockAndCashTimestampUsesSameZone() {
+        Clock utcClock = Clock.fixed(Instant.parse("2026-12-31T17:30:00Z"), ZoneOffset.UTC);
+        ReflectionTestUtils.setField(paymentService, "clock", utcClock);
+        when(billService.getAllBills()).thenReturn(List.of());
+        when(transactionRepository.findByStatus(PaymentTransactionStatus.SUCCESS)).thenReturn(List.of());
+
+        Map<String, Object> result = paymentService.statistics(null, null, false);
+
+        assertEquals(LocalDate.of(2027, 1, 1), result.get("fromDate"));
+        assertEquals(LocalDate.of(2027, 1, 1), result.get("toDate"));
+
+        Bill bill = bill(12L, 42L, "RF001", 250_000d, BillStatus.UNPAID, null);
+        when(billRepository.findByIdForUpdate(12L)).thenReturn(Optional.of(bill));
+        PaymentTransaction cash = paymentService.confirmCashPayment(12L, "admin");
+        assertEquals(LocalDateTime.of(2027, 1, 1, 0, 30), cash.getTransactionTime());
+        assertEquals(LocalDateTime.of(2027, 1, 1, 0, 30), cash.getCreatedAt());
     }
 
     @Test

@@ -11,6 +11,7 @@ import com.example.demo.enums.PaymentTransactionStatus;
 import com.example.demo.repository.BillRepository;
 import com.example.demo.repository.PaymentTransactionRepository;
 import com.example.demo.repository.UserRepository;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
@@ -21,6 +22,7 @@ import org.springframework.web.util.UriComponentsBuilder;
 
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
+import java.time.Clock;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.OffsetDateTime;
@@ -32,6 +34,8 @@ import java.util.*;
 public class PaymentService {
     private static final ZoneId VIETNAM_ZONE = ZoneId.of("Asia/Ho_Chi_Minh");
     private static final DateTimeFormatter SEPAY_DATE_TIME = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
+    @Autowired(required = false)
+    private Clock clock;
     private final PaymentTransactionRepository transactionRepository;
     private final BillRepository billRepository;
     private final BillService billService;
@@ -85,7 +89,7 @@ public class PaymentService {
                     pending.setAmount(Math.round(bill.getAmount()));
                     pending.setStatus(PaymentTransactionStatus.PENDING);
                     pending.setReferenceCode(bill.getPaymentReferenceCode());
-                    pending.setCreatedAt(LocalDateTime.now());
+                    pending.setCreatedAt(LocalDateTime.now(effectiveClock()));
                     return pending;
                 });
         transaction.setAmount(Math.round(bill.getAmount()));
@@ -137,14 +141,14 @@ public class PaymentService {
                     pending.setBill(bill);
                     pending.setProvider(PaymentProvider.SEPAY);
                     pending.setReferenceCode(bill.getPaymentReferenceCode());
-                    pending.setCreatedAt(LocalDateTime.now());
+                    pending.setCreatedAt(LocalDateTime.now(effectiveClock()));
                     return pending;
                 });
         transaction.setProviderTransactionId(providerTransactionId);
         transaction.setAmount(request.getTransferAmount());
         transaction.setReferenceCode(bill.getPaymentReferenceCode());
         transaction.setTransactionTime(parseTransactionTime(request.getTransactionDate()));
-        transaction.setCreatedAt(LocalDateTime.now());
+        transaction.setCreatedAt(LocalDateTime.now(effectiveClock()));
 
         if (bill.getStatus() == BillStatus.PAID || bill.getStatus() == BillStatus.CANCELLED
                 || Math.round(bill.getAmount()) != request.getTransferAmount()) {
@@ -171,8 +175,8 @@ public class PaymentService {
         transaction.setAmount(Math.round(bill.getAmount()));
         transaction.setStatus(PaymentTransactionStatus.SUCCESS);
         transaction.setReferenceCode(cashReferenceCode(bill));
-        transaction.setTransactionTime(LocalDateTime.now());
-        transaction.setCreatedAt(LocalDateTime.now());
+        transaction.setTransactionTime(LocalDateTime.now(effectiveClock()));
+        transaction.setCreatedAt(LocalDateTime.now(effectiveClock()));
         transaction.setRecordedBy(adminUsername);
         PaymentTransaction saved = transactionRepository.save(transaction);
         billService.settleBill(bill.getId(), PaymentMethod.CASH, null, adminUsername);
@@ -213,8 +217,9 @@ public class PaymentService {
 
     @Transactional(readOnly = true)
     public Map<String, Object> statistics(LocalDate fromDate, LocalDate toDate, boolean allTime) {
-        LocalDate from = allTime ? null : (fromDate == null ? LocalDate.now().withDayOfMonth(1) : fromDate);
-        LocalDate to = allTime ? null : (toDate == null ? LocalDate.now() : toDate);
+        LocalDate today = LocalDate.now(effectiveClock());
+        LocalDate from = allTime ? null : (fromDate == null ? today.withDayOfMonth(1) : fromDate);
+        LocalDate to = allTime ? null : (toDate == null ? today : toDate);
         if (!allTime && fromDate != null && toDate != null && fromDate.isAfter(toDate)) {
             throw new IllegalArgumentException("from phải nhỏ hơn hoặc bằng to");
         }
@@ -225,8 +230,8 @@ public class PaymentService {
         List<Bill> undatedBills = eligibleBills.stream().filter(b -> b.getDueDate() == null).toList();
         List<Bill> billsInPeriod = eligibleBills.stream()
                 .filter(b -> allTime || b.getDueDate() != null)
-                .filter(b -> from == null || b.getDueDate() == null || !b.getDueDate().isBefore(from))
-                .filter(b -> to == null || b.getDueDate() == null || !b.getDueDate().isAfter(to))
+                .filter(b -> from == null || !b.getDueDate().isBefore(from))
+                .filter(b -> to == null || !b.getDueDate().isAfter(to))
                 .toList();
         long receivable = billsInPeriod.stream().mapToLong(b -> Math.round(b.getAmount())).sum();
         long invoiceOutstanding = billsInPeriod.stream()
@@ -277,7 +282,7 @@ public class PaymentService {
     }
 
     private LocalDateTime parseTransactionTime(String value) {
-        if (value == null || value.isBlank()) return LocalDateTime.now();
+        if (value == null || value.isBlank()) return LocalDateTime.now(effectiveClock());
         try { return OffsetDateTime.parse(value).atZoneSameInstant(VIETNAM_ZONE).toLocalDateTime(); }
         catch (Exception ignored) {
             try { return LocalDateTime.parse(value, SEPAY_DATE_TIME); }
@@ -293,6 +298,10 @@ public class PaymentService {
         return referenceCode == null || referenceCode.isBlank()
                 ? "BILL-" + bill.getId()
                 : referenceCode;
+    }
+
+    private Clock effectiveClock() {
+        return (clock == null ? Clock.system(VIETNAM_ZONE) : clock).withZone(VIETNAM_ZONE);
     }
 
     private void requireCurrentResidentAccess(String username, Bill bill) {
