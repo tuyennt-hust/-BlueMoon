@@ -220,7 +220,7 @@ public class PaymentService {
         LocalDate today = LocalDate.now(effectiveClock());
         LocalDate from = allTime ? null : (fromDate == null ? today.withDayOfMonth(1) : fromDate);
         LocalDate to = allTime ? null : (toDate == null ? today : toDate);
-        if (!allTime && fromDate != null && toDate != null && fromDate.isAfter(toDate)) {
+        if (!allTime && from.isAfter(to)) {
             throw new IllegalArgumentException("from phải nhỏ hơn hoặc bằng to");
         }
         LocalDateTime fromTime = from == null ? null : from.atStartOfDay();

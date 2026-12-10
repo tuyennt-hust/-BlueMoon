@@ -253,8 +253,15 @@ class PaymentServiceTest {
 
     @Test
     void statisticsRejectsReversedDateRange() {
+        ReflectionTestUtils.setField(paymentService, "clock",
+                Clock.fixed(Instant.parse("2026-12-10T00:00:00Z"), ZoneOffset.UTC));
+
         assertThrows(IllegalArgumentException.class, () -> paymentService.statistics(
                 LocalDate.of(2026, 12, 2), LocalDate.of(2026, 12, 1), false));
+        assertThrows(IllegalArgumentException.class, () -> paymentService.statistics(
+                LocalDate.of(2026, 12, 11), null, false));
+        assertThrows(IllegalArgumentException.class, () -> paymentService.statistics(
+                null, LocalDate.of(2026, 11, 30), false));
         verifyNoInteractions(billService, transactionRepository);
     }
 
