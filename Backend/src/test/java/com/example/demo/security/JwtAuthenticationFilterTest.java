@@ -38,7 +38,7 @@ class JwtAuthenticationFilterTest {
     }
 
     @Test
-    void restrictedAccountCanReachOnlyLegacyBillsReadAndPaymentRoutes() throws Exception {
+    void restrictedAccountCanReachLegacyBillsAndSpecificBillCheckoutRoutes() throws Exception {
         User user = restrictedUser();
         when(jwtService.extractUsername("token")).thenReturn("resident");
         when(userRepository.findByName("resident")).thenReturn(user);
@@ -54,6 +54,39 @@ class JwtAuthenticationFilterTest {
         assertTrue(SecurityContextHolder.getContext().getAuthentication().getAuthorities().stream()
                 .anyMatch(authority -> "ROLE_LEGACY_BILL_ONLY".equals(authority.getAuthority())));
         verify(filterChain).doFilter(request, response);
+
+        SecurityContextHolder.clearContext();
+        MockHttpServletRequest checkout = request("POST", "/api/payments/bills/123/checkout");
+        MockHttpServletResponse checkoutResponse = new MockHttpServletResponse();
+        new JwtAuthenticationFilter(jwtService, userRepository, billRepository)
+                .doFilter(checkout, checkoutResponse, filterChain);
+
+        assertEquals(200, checkoutResponse.getStatus());
+        assertTrue(SecurityContextHolder.getContext().getAuthentication().getAuthorities().stream()
+                .anyMatch(authority -> "ROLE_LEGACY_BILL_ONLY".equals(authority.getAuthority())));
+        verify(filterChain).doFilter(checkout, checkoutResponse);
+    }
+
+    @Test
+    void restrictedAccountCannotReachOtherPaymentEndpointsOrMalformedCheckoutPaths() throws Exception {
+        User user = restrictedUser();
+        when(jwtService.extractUsername("token")).thenReturn("resident");
+        when(userRepository.findByName("resident")).thenReturn(user);
+        when(billRepository.existsByRepresentativeResidentIdAtIssueAndStatus(12L, BillStatus.UNPAID))
+                .thenReturn(true);
+
+        for (MockHttpServletRequest request : List.of(
+                request("GET", "/api/payments/history"),
+                request("POST", "/api/payments/process"),
+                request("POST", "/api/payments/bills/not-a-number/checkout"),
+                request("GET", "/api/payments/bills/123/checkout"))) {
+            SecurityContextHolder.clearContext();
+            MockHttpServletResponse response = new MockHttpServletResponse();
+            new JwtAuthenticationFilter(jwtService, userRepository, billRepository)
+                    .doFilter(request, response, filterChain);
+            assertEquals(403, response.getStatus(), request.getMethod() + " " + request.getServletPath());
+        }
+        verify(filterChain, never()).doFilter(org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any());
     }
 
     @Test

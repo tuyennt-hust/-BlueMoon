@@ -13,6 +13,7 @@ import org.springframework.dao.DataAccessException;
 import com.example.demo.dto.BillDTO;
 import com.example.demo.entity.Bill;
 import com.example.demo.service.BillService;
+import com.example.demo.service.PaymentService;
 import jakarta.validation.Valid;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.ResponseEntity;
@@ -30,6 +31,9 @@ public class AdminBillController {
 
     @Autowired
     private BillService billService;
+
+    @Autowired
+    private PaymentService paymentService;
 
     // Lấy danh sách tất cả hóa đơn
     @GetMapping
@@ -146,7 +150,8 @@ public class AdminBillController {
             Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
             String username = authentication != null ? authentication.getName() : "admin";
             
-            Bill bill = billService.confirmPayment(id, username, true);
+            paymentService.confirmCashPayment(id, username);
+            Bill bill = billService.getBillById(id);
             return ResponseEntity.ok(bill);
         } catch (IllegalStateException e) {
             return ResponseEntity.status(409).body(e.getMessage());

@@ -104,14 +104,17 @@ class BillServiceBillingRulesTest {
 
     private AdminBillController adminBillController;
     private BillService controllerBillService;
+    private PaymentService controllerPaymentService;
 
     @BeforeEach
     void setUpController() {
         ReflectionTestUtils.setField(billService, "entityManager", entityManager);
         ReflectionTestUtils.setField(billService, "managementFeePayer", managementFeePayer);
         controllerBillService = mock(BillService.class);
+        controllerPaymentService = mock(PaymentService.class);
         adminBillController = new AdminBillController();
         ReflectionTestUtils.setField(adminBillController, "billService", controllerBillService);
+        ReflectionTestUtils.setField(adminBillController, "paymentService", controllerPaymentService);
     }
 
     @SuppressWarnings("unchecked")
@@ -829,13 +832,14 @@ class BillServiceBillingRulesTest {
 
         assertThrows(IllegalStateException.class, () -> billService.confirmPayment(601L, "admin", true));
 
-        when(controllerBillService.confirmPayment(601L, "admin", true))
+        when(controllerPaymentService.confirmCashPayment(601L, "admin"))
                 .thenThrow(new IllegalStateException("Hóa đơn đã được thanh toán"));
         var confirmResp = adminBillController.confirmPayment(601L);
         assertEquals(HttpStatus.CONFLICT, confirmResp.getStatusCode());
 
         BillAPIController apiController = new BillAPIController();
         ReflectionTestUtils.setField(apiController, "billService", controllerBillService);
+        ReflectionTestUtils.setField(apiController, "paymentService", controllerPaymentService);
         assertThrows(IllegalStateException.class, () -> apiController.markBillAsPaid(601L));
         assertEquals(HttpStatus.CONFLICT,
                 apiController.handleBillStateConflict(new IllegalStateException("Hóa đơn đã được thanh toán")).getStatusCode());

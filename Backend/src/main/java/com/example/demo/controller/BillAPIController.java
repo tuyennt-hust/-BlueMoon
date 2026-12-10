@@ -5,6 +5,7 @@ import com.example.demo.enums.BillStatus;
 import com.example.demo.enums.BillType;
 import com.example.demo.repository.BillRepository;
 import com.example.demo.service.BillService;
+import com.example.demo.service.PaymentService;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.ResponseEntity;
@@ -29,6 +30,9 @@ public class BillAPIController {
     
     @Autowired
     private BillService billService;
+
+    @Autowired
+    private PaymentService paymentService;
 
     @GetMapping("/list")
     public List<Map<String, Object>> getAllBills() {
@@ -165,7 +169,7 @@ public class BillAPIController {
     public Map<String, String> markBillAsPaid(@PathVariable Long id) {
         Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
         String username = authentication != null ? authentication.getName() : "admin";
-        billService.confirmPayment(id, username, true);
+        paymentService.confirmCashPayment(id, username);
 
         return Map.of("status", "success", "message", "Bill marked as paid successfully");
     }

@@ -192,8 +192,12 @@ class ApartmentRenumberConcurrencyIntegrationTests {
             }));
 
             assertThat(apartmentLocked.await(5, TimeUnit.SECONDS)).isTrue();
-            BillDTO request = new BillDTO(originalNumber, BillType.FIXED_COST,
-                    "Phí quản lý kiểm thử", 100_000.0, java.time.LocalDate.now().plusDays(10));
+            BillDTO request = new BillDTO();
+            request.setApartmentNumber(originalNumber);
+            request.setBillType(BillType.FIXED_COST);
+            request.setDescription("Phí quản lý kiểm thử");
+            request.setAmount(100_000.0);
+            request.setDueDate(java.time.LocalDate.now().plusDays(10));
             Future<String> billCreation = workers.submit(() -> {
                 billCreationStarted.countDown();
                 try {
