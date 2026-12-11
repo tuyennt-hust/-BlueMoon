@@ -1,5 +1,19 @@
 # Nhật ký công việc BlueMoon
 
+### 2026-12-11 — TV1-FINAL-02, TV5 — nghiệm thu TV1-FINAL-01
+
+- TV5 duyệt `RESIDENT → ROLE_USER`, từ chối role không hợp lệ, `401` khi chưa xác thực hợp lệ và `403` khi tài khoản thiếu quyền. `API_CONTRACT.md` và `PROJECT_CONTEXT.md` ghi phần auth đã duyệt. `PRODUCT_BACKLOG.md` ghi kết quả BM-01 và mức kiểm chứng BM-04.
+- Baseline bàn giao là TV1 `72778fe` trên `main` `8461db3`. Áp dụng bản vá trong worktree cô lập. Đối chiếu blob của bản vá và chạy `git diff --check`. Phần cập nhật sau bản vá chỉ gồm tài liệu.
+- Chấp nhận bằng chứng TV1-FINAL-01 gồm Backend 201/201, Frontend 89/89, F07 11/11 và security regression trong phạm vi đã thử. Giữ PB-V1-02 ở trạng thái BLOCKED vì ca OTP thiếu cấu hình thử. INT-R01, E2E trình duyệt và SePay thực tế theo dõi riêng.
+
+### 2026-12-11 — TV1-FINAL-01, TV5 — PASS trong phạm vi F07, chờ review
+
+- Fetch và đối chiếu `origin/feature/tv1-auth` tại `72778fe`, `origin/main` tại `8461db3`. Bản vá dựa trên bản xuất TV1 để giữ công việc chưa commit ở workspace TV5. Bàn giao cho TV5 review cùng các consumer TV1–TV4 trước khi tích hợp file dùng chung.
+- Mã tại `6f3d4cd` từ chối role database `RESIDENT` với HTTP 403. `72778fe` đã chuẩn hóa `RESIDENT` thành `ROLE_USER` nhất quán giữa database, JWT và Spring Security. `JwtAuthenticationFilter.java` nay trả 401 cho session có role database thiếu hoặc không hợp lệ, đồng nhất với Bearer. Quyền quản trị và giới hạn hóa đơn vẫn được kiểm tra theo tài khoản hiện hành.
+- `AdminEndpointSecurityIntegrationTest.java` bổ sung 6 ca về đăng nhập cư dân, role không hợp lệ và JWT admin cũ. `NotificationIntegrationTests.java` cập nhật ca thiếu xác thực theo 401 của `HomeSecurity`, giữ kiểm tra 403 cho tài khoản bị giới hạn hóa đơn. `API_CONTRACT.md` ghi mapping và mã trạng thái mới ở trạng thái DRAFT.
+- Maven 3.9.9, Java 17 trên MySQL 8.4 chỉ dùng schema `bluemoon_test`. `mvn -o -B -ntp -Dtest=NotificationIntegrationTests,HouseholdBillingIntegrationTests,PaymentIntegrationTests test` tại `6f3d4cd` tái hiện 11 lỗi 403 trong 44 ca (8 Notification, 2 HouseholdBilling, 1 Payment). `mvn -o -B -ntp test` tại `72778fe` đạt 194/195, ca còn lỗi là kỳ vọng 403 khi thực tế trả 401. Cùng suite sau bản vá đạt 201/201, gồm cả 44 ca thuộc ba lớp trên. `npm.cmd test -- --watchAll=false --runInBand` đạt 89/89.
+- Payment xác minh checkout hóa đơn của tài khoản hợp lệ và từ chối hóa đơn căn hộ khác. Quyền đọc trực tiếp chi tiết căn hộ thuộc INT-R01 và tiếp tục theo dõi riêng. Chưa chạy E2E trình duyệt hoặc xác minh SePay thực tế.
+
 ### 2026-12-11 — TV1, AUTH security blocker và JWT role consistency — `feature/tv1-auth`
 
 - Rà soát controller mapping: bảo vệ `/admin/**`, `/api/admin/**`, `/api/residents/admin/**`, POST `/api/residents/*/update/apartment`, POST `/api/apartments/batch-update-status`, POST `/api/bills/{id}/mark-paid` và DELETE `/api/bills/{id}` bằng `ROLE_ADMIN`. Chuyển matcher `/api/contributions/admin/**` và `/api/contribution-types/admin/**` lên trước matcher `permitAll` tổng quát để loại bỏ shadowing; unauthenticated request trả `401`, USER đã xác thực nhưng thiếu role trả `403`. Các route USER/payment/webhook không thuộc danh sách này được giữ nguyên; restricted-bill allowlist không đổi.

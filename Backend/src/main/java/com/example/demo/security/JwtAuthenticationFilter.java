@@ -101,7 +101,7 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
                 verifiedRole = Role.normalizeAuthority(account.getRole());
             } catch (IllegalArgumentException exception) {
                 SecurityContextHolder.clearContext();
-                response.sendError(HttpServletResponse.SC_FORBIDDEN, "Insufficient permissions");
+                response.sendError(HttpServletResponse.SC_UNAUTHORIZED, "Invalid account role");
                 return false;
             }
         }

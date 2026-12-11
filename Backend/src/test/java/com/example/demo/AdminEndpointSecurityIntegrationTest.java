@@ -3,20 +3,33 @@ package com.example.demo;
 import com.example.demo.entity.User;
 import com.example.demo.repository.UserRepository;
 import com.example.demo.service.JwtService;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.NullAndEmptySource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.boot.test.autoconfigure.web.servlet.MockMvcPrint;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.MediaType;
+import org.springframework.mock.web.MockHttpSession;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.authority.AuthorityUtils;
+import org.springframework.security.core.context.SecurityContextImpl;
+import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.security.web.context.HttpSessionSecurityContextRepository;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.web.servlet.MockMvc;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -24,11 +37,13 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @SpringBootTest
 @ActiveProfiles("test")
 @Import(TestDataSourceConfiguration.class)
-@AutoConfigureMockMvc
+@AutoConfigureMockMvc(print = MockMvcPrint.NONE)
 class AdminEndpointSecurityIntegrationTest {
     @Autowired private MockMvc mvc;
     @Autowired private UserRepository users;
     @Autowired private JwtService jwt;
+    @Autowired private ObjectMapper json;
+    @Autowired private PasswordEncoder passwords;
 
     private final List<String> fixtureNames = new ArrayList<>();
 
@@ -80,6 +95,57 @@ class AdminEndpointSecurityIntegrationTest {
         mvc.perform(post("/api/residents/a5e324/update/apartment")
                 .header("Authorization", bearer(regularUser))).andExpect(status().isForbidden());
         mvc.perform(post("/api/residents/a5e324/update/apartment")).andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    void residentLoginIssuesUserAuthorityAndAllowsResidentAccessOnly() throws Exception {
+        User resident = account("RESIDENT");
+        String password = UUID.randomUUID().toString();
+        resident.setPassword(passwords.encode(password));
+        users.saveAndFlush(resident);
+
+        String body = mvc.perform(post("/api/auth/login").contentType(MediaType.APPLICATION_JSON)
+                        .content(json.writeValueAsString(Map.of("name", resident.getName(), "password", password))))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        String token = json.readTree(body).path("token").asText();
+
+        assertEquals("ROLE_USER", jwt.extractClaim(token, claims -> claims.get("role", String.class)));
+        mvc.perform(get("/api/notifications/check").header("Authorization", "Bearer " + token))
+                .andExpect(status().isOk());
+        mvc.perform(get("/admin/home").header("Authorization", "Bearer " + token))
+                .andExpect(status().isForbidden());
+    }
+
+    @ParameterizedTest
+    @NullAndEmptySource
+    @ValueSource(strings = {"   ", "ROLE_GUEST"})
+    void invalidStoredRoleRevokesBothBearerAndSessionAccess(String invalidRole) throws Exception {
+        User resident = account("RESIDENT");
+        String issuedBearer = bearer(resident);
+        MockHttpSession session = new MockHttpSession();
+        var priorAuthentication = UsernamePasswordAuthenticationToken.authenticated(
+                resident.getName(), null, AuthorityUtils.createAuthorityList("ROLE_USER"));
+        session.setAttribute(HttpSessionSecurityContextRepository.SPRING_SECURITY_CONTEXT_KEY,
+                new SecurityContextImpl(priorAuthentication));
+        resident.setRole(invalidRole);
+        users.saveAndFlush(resident);
+
+        mvc.perform(get("/admin/home").header("Authorization", issuedBearer))
+                .andExpect(status().isUnauthorized());
+        mvc.perform(get("/admin/home").session(session)).andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    void oldAdminTokenCannotElevateAnAccountThatNowHasResidentRole() throws Exception {
+        User account = account("ADMIN");
+        String oldBearer = bearer(account);
+        account.setRole("RESIDENT");
+        users.saveAndFlush(account);
+
+        mvc.perform(get("/admin/home").header("Authorization", oldBearer))
+                .andExpect(status().isUnauthorized());
+        mvc.perform(get("/admin/home").header("Authorization", bearer(account)))
+                .andExpect(status().isForbidden());
     }
 
     private User account(String role) {
