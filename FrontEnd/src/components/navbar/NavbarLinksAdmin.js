@@ -36,6 +36,8 @@ function notificationDestination(link) {
   try {
     const url = new URL(link, window.location.origin);
     if (url.origin !== window.location.origin) return null;
+    const legacyBill = /^\/bills\/([1-9]\d*)\/payment$/.exec(url.pathname);
+    if (legacyBill && !url.search && !url.hash) return `/user/payment?billId=${legacyBill[1]}`;
     const matchesRoute = routes.some(({ layout, path }) =>
       (layout === '/admin' || layout === '/user') && matchPath(`${layout}${path}`, url.pathname));
     return matchesRoute ? `${url.pathname}${url.search}${url.hash}` : null;
@@ -114,7 +116,15 @@ export default function HeaderLinks(props) {
       return;
     }
     const destination = notificationDestination(notification.linkAPI);
-    if (destination && token === localStorage.getItem('token')) navigate(destination);
+    if (token !== localStorage.getItem('token')) return;
+    if (destination) navigate(destination);
+    else if (notification.linkAPI === '/user/apartment-detail') {
+      toast({
+        title: 'Thông báo cũ không có mã hóa đơn',
+        status: 'info',
+        isClosable: true,
+      });
+    }
   };
 
   const renderDeleteIcon = (notification) => {

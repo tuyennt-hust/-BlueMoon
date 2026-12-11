@@ -1,17 +1,22 @@
 import { ChakraProvider } from '@chakra-ui/react';
 import '@testing-library/jest-dom';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { MemoryRouter } from 'react-router-dom';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { Link, MemoryRouter } from 'react-router-dom';
 import axios from 'axios';
 import Settings from './index';
 
 jest.mock('axios');
-jest.mock('./ColumnsTable', () => ({ tableData }) => tableData.map((bill) => bill.id).join(','));
+jest.mock('./ColumnsTable', () => ({ tableData, refreshData }) => (
+  <><span>{tableData.map((bill) => bill.id).join(',')}</span>
+    <button onClick={refreshData}>Làm mới</button></>
+));
 
 describe('payment history', () => {
   const renderPaymentPage = (initialEntry = '/user/payment') => render(
     <ChakraProvider>
       <MemoryRouter initialEntries={[initialEntry]}>
+        <Link to="/user/payment?billId=22">Hóa đơn 22</Link>
+        <Link to="/user/payment">Danh sách hóa đơn</Link>
         <Settings />
       </MemoryRouter>
     </ChakraProvider>,
@@ -65,16 +70,16 @@ describe('payment history', () => {
     expect(axios.get).not.toHaveBeenCalledWith(expect.stringContaining('/api/payments/history'), expect.anything());
   });
 
-  it('loads and displays only the bill selected by the notification query parameter', async () => {
+  it('opens the notification bill in the current household even when home lists a previous apartment', async () => {
     axios.get.mockImplementation((url) => {
       if (url.includes('/api/user/home')) {
-        return Promise.resolve({ data: { resident: { apartmentNumbers: ['A-101', 'A-102'] } } });
+        return Promise.resolve({ data: { resident: { id: 6, apartmentNumbers: ['A-101'] } } });
       }
-      if (url.includes('apartmentNumber=A-101')) {
-        return Promise.resolve({ data: { bills: [{ id: 20, status: 'UNPAID' }] } });
-      }
-      if (url.includes('apartmentNumber=A-102')) {
-        return Promise.resolve({ data: { bills: [{ id: 21, status: 'UNPAID' }] } });
+      if (url.endsWith('/api/user/apartment-detail')) {
+        return Promise.resolve({ data: { apartment: { apartmentNumber: 'A-102' }, bills: [
+          { id: 20, status: 'UNPAID' },
+          { id: 21, status: 'UNPAID', representativeResidentIdAtIssue: 6 },
+        ] } });
       }
       if (url.includes('/api/payments/history')) {
         return Promise.resolve({ data: { content: [], totalPages: 0 } });
@@ -86,6 +91,55 @@ describe('payment history', () => {
 
     expect(await screen.findByText('21')).toBeInTheDocument();
     expect(screen.queryByText('20')).not.toBeInTheDocument();
+    expect(screen.queryByText(/Căn hộ đang cư trú/)).not.toBeInTheDocument();
+    expect(axios.get).not.toHaveBeenCalledWith(expect.stringContaining('apartmentNumber='), expect.anything());
+  });
+
+  it('ignores a late response after switching bills, then restores the apartment list', async () => {
+    let resolveOldBill;
+    const oldBill = new Promise((resolve) => { resolveOldBill = resolve; });
+    let apartmentRequests = 0;
+    axios.get.mockImplementation((url) => {
+      if (url.includes('/api/user/home')) {
+        return Promise.resolve({ data: { resident: { apartmentNumbers: ['A-101'] } } });
+      }
+      if (url.includes('/api/user/apartment-detail')) {
+        apartmentRequests += 1;
+        if (apartmentRequests === 1) return oldBill;
+        return Promise.resolve({ data: { apartment: { apartmentNumber: 'A-101' }, bills: [{ id: 22 }, { id: 23 }] } });
+      }
+      return Promise.resolve({ data: {} });
+    });
+
+    renderPaymentPage('/user/payment?billId=21');
+    await waitFor(() => expect(apartmentRequests).toBe(1));
+    fireEvent.click(screen.getByRole('link', { name: 'Hóa đơn 22' }));
+    expect(await screen.findByText('22')).toBeInTheDocument();
+    await act(async () => resolveOldBill({ data: { bills: [{ id: 21 }] } }));
+    expect(screen.queryByText('21')).not.toBeInTheDocument();
+    expect(screen.getByText('22')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('link', { name: 'Danh sách hóa đơn' }));
+    expect(screen.queryByText('22')).not.toBeInTheDocument();
+    expect(await screen.findByText('22,23')).toBeInTheDocument();
+    expect(screen.getByText('Căn hộ đang cư trú A-101')).toBeInTheDocument();
+  });
+
+  it('reloads the selected bill after payment', async () => {
+    let status = 'UNPAID';
+    axios.get.mockImplementation((url) => {
+      if (url.includes('/api/user/home')) {
+        return Promise.resolve({ data: { resident: { apartmentNumbers: ['A-101'] } } });
+      }
+      if (url.includes('/api/user/apartment-detail')) {
+        return Promise.resolve({ data: { bills: [{ id: 21, status }] } });
+      }
+      return Promise.resolve({ data: {} });
+    });
+    renderPaymentPage('/user/payment?billId=21');
+    expect(await screen.findByText('21')).toBeInTheDocument();
+    status = 'PAID';
+    fireEvent.click(screen.getByRole('button', { name: 'Làm mới' }));
+    expect(await screen.findByText('Hóa đơn này đã được thanh toán.')).toBeInTheDocument();
   });
 
   it.each([
@@ -128,6 +182,22 @@ describe('payment history', () => {
     renderPaymentPage('/user/payment?billId=99');
 
     expect(await screen.findByText('Không tìm thấy hóa đơn này hoặc bạn không có quyền truy cập.')).toBeInTheDocument();
+  });
+
+  it('does not display a previous representative’s bill linked to the current apartment', async () => {
+    axios.get.mockImplementation((url) => {
+      if (url.includes('/api/user/home')) {
+        return Promise.resolve({ data: { resident: { id: 6, apartmentNumbers: ['A-101'] } } });
+      }
+      if (url.includes('/api/user/apartment-detail')) {
+        return Promise.resolve({ data: { bills: [{ id: 99, representativeResidentIdAtIssue: 5 }] } });
+      }
+      return Promise.resolve({ data: {} });
+    });
+
+    renderPaymentPage('/user/payment?billId=99');
+    expect(await screen.findByText('Không tìm thấy hóa đơn này hoặc bạn không có quyền truy cập.')).toBeInTheDocument();
+    expect(screen.queryByText('99')).not.toBeInTheDocument();
   });
 
   it('loads a matching restricted legacy bill without requesting payment history', async () => {

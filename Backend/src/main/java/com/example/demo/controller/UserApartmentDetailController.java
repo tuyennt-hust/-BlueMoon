@@ -2,50 +2,111 @@ package com.example.demo.controller;
 
 import com.example.demo.entity.Apartment;
 import com.example.demo.entity.Bill;
+import com.example.demo.entity.Household;
 import com.example.demo.entity.Resident;
+import com.example.demo.repository.HouseholdMemberRepository;
 import com.example.demo.service.ApartmentService;
 import com.example.demo.service.BillService;
 import com.example.demo.service.ResidentService;
-import org.springframework.beans.factory.annotation.Autowired;
+import com.example.demo.service.UserService;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.Authentication;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.*;
 
-import java.util.*;
+import java.time.Clock;
+import java.time.LocalDate;
+import java.util.Map;
+import java.util.Set;
+import java.util.stream.Collectors;
 
 @RestController
 @RequestMapping("/api/user/apartment-detail")
 @CrossOrigin
 public class UserApartmentDetailController {
 
-	@Autowired
-	private ApartmentService apartmentService;
+    private final ApartmentService apartmentService;
+    private final BillService billService;
+    private final ResidentService residentService;
+    private final UserService userService;
+    private final HouseholdMemberRepository householdMembers;
+    private final Clock projectClock;
 
-	@Autowired
-	private BillService billService;
+    public UserApartmentDetailController(ApartmentService apartmentService, BillService billService,
+                                         ResidentService residentService, UserService userService,
+                                         HouseholdMemberRepository householdMembers, Clock projectClock) {
+        this.apartmentService = apartmentService;
+        this.billService = billService;
+        this.residentService = residentService;
+        this.userService = userService;
+        this.householdMembers = householdMembers;
+        this.projectClock = projectClock;
+    }
 
-	@Autowired
-	private ResidentService residentService;
+    @GetMapping
+    @Transactional(readOnly = true)
+    public ResponseEntity<?> getApartmentDetail(@RequestParam(required = false) String apartmentNumber,
+                                                Authentication authentication) {
+        if (authentication == null || !authentication.isAuthenticated()) {
+            return ResponseEntity.status(HttpStatus.UNAUTHORIZED).build();
+        }
+        if (authentication.getAuthorities().stream().anyMatch(role -> "ROLE_ADMIN".equals(role.getAuthority()))) {
+            if (apartmentNumber == null) return ResponseEntity.badRequest().build();
+            Apartment apartment = apartmentService.getApartmentByNumber(apartmentNumber);
+            if (apartment == null) return ResponseEntity.notFound().build();
+            Set<Long> residentIds = apartment.getResidentIds();
+            Set<Resident> residents = residentIds == null || residentIds.isEmpty()
+                    ? Set.of() : residentService.findByIdIn(residentIds);
+            return ResponseEntity.ok(detail(apartment, findBills(apartment), residents));
+        }
 
-	@GetMapping
-	public ResponseEntity<?> getApartmentDetail(@RequestParam("apartmentNumber") String apartmentNumber) {
-		Apartment apartment = apartmentService.getApartmentByNumber(apartmentNumber);
+        var account = userService.findByName(authentication.getName());
+        if (account == null || !account.isActivation() || account.isResidentAccessRestricted()
+                || account.getResidentId() == null) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN).build();
+        }
+        Long residentId = account.getResidentId();
+        LocalDate today = LocalDate.now(projectClock);
+        var membership = householdMembers.findMembershipForResidentOnDate(residentId, today).orElse(null);
+        if (membership == null) return ResponseEntity.status(HttpStatus.FORBIDDEN).build();
+        Household household = membership.getHousehold();
+        Apartment apartment = household.getApartment();
+        if (!isEffective(household.getStartDate(), household.getEndDate(), today)
+                || (apartmentNumber != null && !apartmentNumber.equals(apartment.getApartmentNumber()))) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN).build();
+        }
 
-		if (apartment == null) {
-			return ResponseEntity.notFound().build();
-		}
+        Set<Bill> bills = findBills(apartment).stream()
+                .filter(bill -> bill.getIssueApartmentId() == null
+                        ? apartment.getApartmentNumber().equals(bill.getApartmentNumber())
+                        : apartment.getId().equals(bill.getIssueApartmentId()))
+                .filter(bill -> bill.getHouseholdId() == null
+                        ? residentId.equals(bill.getRepresentativeResidentIdAtIssue())
+                        : household.getId().equals(bill.getHouseholdId()))
+                .collect(Collectors.toSet());
+        Set<Resident> residents = householdMembers.findByHouseholdIdOrderByStartDateAsc(household.getId()).stream()
+                .filter(member -> isEffective(member.getStartDate(), member.getEndDate(), today))
+                .map(member -> member.getResident())
+                .collect(Collectors.toSet());
+        Set<Long> billIds = bills.stream().map(Bill::getId).collect(Collectors.toSet());
+        Set<Long> residentIds = residents.stream().map(Resident::getId).collect(Collectors.toSet());
+        Apartment scopedApartment = new Apartment(apartment.getId(), apartment.getApartmentNumber(),
+                apartment.getRoomNumber(), apartment.getFloor(), apartment.getArea(), apartment.getStatus(),
+                billIds, residentIds, apartment.getType());
+        return ResponseEntity.ok(detail(scopedApartment, bills, residents));
+    }
 
-		// Lấy danh sách hóa đơn
-		Set<Bill> bills = billService.findByIdIn(apartment.getBillIds());
+    private Set<Bill> findBills(Apartment apartment) {
+        Set<Long> billIds = apartment.getBillIds();
+        return billIds == null || billIds.isEmpty() ? Set.of() : billService.findByIdIn(billIds);
+    }
 
-		// Lấy danh sách cư dân
-		Set<Resident> residents = residentService.findByIdIn(apartment.getResidentIds());
+    private boolean isEffective(LocalDate start, LocalDate end, LocalDate date) {
+        return !start.isAfter(date) && (end == null || !end.isBefore(date));
+    }
 
-		// Đóng gói dữ liệu vào một Map để trả về JSON
-		Map<String, Object> response = new HashMap<>();
-		response.put("apartment", apartment);
-		response.put("bills", bills);
-		response.put("residents", residents);
-
-		return ResponseEntity.ok(response);
-	}
+    private Map<String, Object> detail(Apartment apartment, Set<Bill> bills, Set<Resident> residents) {
+        return Map.of("apartment", apartment, "bills", bills, "residents", residents);
+    }
 }

@@ -1,6 +1,6 @@
 import { ChakraProvider } from '@chakra-ui/react';
 import '@testing-library/jest-dom';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, render, screen, waitFor } from '@testing-library/react';
 import axios from 'axios';
 import PaymentModal from './PaymentModal';
 
@@ -41,5 +41,26 @@ describe('PaymentModal', () => {
     render(<ChakraProvider><PaymentModal isOpen id={17} onClose={jest.fn()} /></ChakraProvider>);
 
     await waitFor(() => expect(screen.getByText('Bill is cancelled')).toBeInTheDocument());
+  });
+
+  it('refreshes restricted access when the bill leaves the permitted unpaid list', async () => {
+    jest.useFakeTimers();
+    const onClose = jest.fn();
+    try {
+      axios.post.mockResolvedValueOnce({ data: {
+        transactionId: 17, qrUrl: 'https://example.test/qr.png', amount: 500000,
+      } });
+      axios.get.mockResolvedValueOnce({ data: [{ id: 22 }] });
+      render(<ChakraProvider><PaymentModal isOpen id={17} restricted onClose={onClose} /></ChakraProvider>);
+      await screen.findByAltText('Mã QR thanh toán SePay');
+      await act(async () => { jest.advanceTimersByTime(3000); });
+      expect(axios.get).toHaveBeenCalledTimes(1);
+      expect(axios.get).toHaveBeenCalledWith(
+        expect.stringContaining('/api/user/legacy-bills'), expect.any(Object),
+      );
+      expect(onClose).toHaveBeenCalledTimes(1);
+    } finally {
+      jest.useRealTimers();
+    }
   });
 });

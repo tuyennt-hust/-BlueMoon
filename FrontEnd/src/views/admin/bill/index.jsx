@@ -16,6 +16,7 @@ import PeriodBatchForm from "./PeriodBatchForm";
 import BillTable from "./BillTable";
 import FeeTypeManager from "./FeeTypeManager";
 import FeeCampaignManager from "./FeeCampaignManager";
+import ContributionStatistics from "./ContributionStatistics";
 import { useEffect, useState, useCallback, useRef } from "react";
 import axios from "axios";
 import { columnsBillDataColumns } from "./ColumnsData";
@@ -31,6 +32,7 @@ export default function Settings() {
           <Tab>Hóa đơn &amp; Lập lô định kỳ</Tab>
           <Tab>Danh mục khoản thu</Tab>
           <Tab>Đợt thu &amp; Phí chờ ban đầu</Tab>
+          <Tab>Thống kê khoản thu</Tab>
         </TabList>
         <TabPanels>
           <TabPanel p="0">
@@ -41,6 +43,9 @@ export default function Settings() {
           </TabPanel>
           <TabPanel p="0">
             <FeeCampaignManager />
+          </TabPanel>
+          <TabPanel p="0">
+            <ContributionStatistics />
           </TabPanel>
         </TabPanels>
       </Tabs>

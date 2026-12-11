@@ -40,7 +40,7 @@ import {
   
   const columnHelper = createColumnHelper();
   
-  export default function BillPaymentTable({ tableData, columnsConfig, refreshData }) {
+  export default function BillPaymentTable({ tableData, columnsConfig, refreshData, restricted }) {
     const [sorting, setSorting] = React.useState([]);
     const textColor = useColorModeValue('secondaryGray.900', 'white');
     const borderColor = useColorModeValue('gray.200', 'whiteAlpha.100');
@@ -61,7 +61,6 @@ import {
   
     React.useEffect(() => {
       if (Array.isArray(tableData)) {
-        console.log('tableData:', tableData); // Debug: Inspect tableData
         setOriginalData(tableData);
         setData(tableData);
       } else {
@@ -370,6 +369,7 @@ import {
             onClose={closePaymentModal}
             onPaymentConfirmed={closePaymentModal}
             id={selectedBillId}
+            restricted={restricted}
             />
   
         <Modal isOpen={contentDisclosure.isOpen} onClose={contentDisclosure.onClose} size="2xl">

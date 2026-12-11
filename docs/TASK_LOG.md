@@ -1,5 +1,32 @@
 # Nhật ký công việc BlueMoon
 
+## INT-07-FIX — TV5, 2026-12-11
+
+- Đóng blocker quyền đọc chi tiết căn hộ. `UserApartmentDetailController` dùng tài khoản xác thực và truy vấn thành viên Household hiện hành. Phản hồi lọc hóa đơn theo phạm vi căn hộ/hộ và loại dữ liệu của hộ cũ. Quyền admin và chính sách chỉ đọc hóa đơn legacy của tài khoản giới hạn giữ nguyên. Trang thanh toán lấy căn hộ hiện hành từ backend khi mở thông báo, kể cả khi danh sách căn hộ trên hồ sơ còn dữ liệu cũ.
+- Rà các API đọc dùng trực tiếp trong thanh toán. `/api/user/legacy-bills` có giới hạn theo tài khoản và snapshot hóa đơn chưa trả. Lịch sử và chi tiết giao dịch lấy theo snapshot đại diện ở `PaymentService`. `/api/admin/fee-statistics` yêu cầu `ROLE_ADMIN`. Không đổi JWT filter hay phạm vi INT-R01.
+- Ca quyền đọc ở MockMvc tái hiện `200` trước sửa và trả `403` sau sửa. Maven offline chạy `UserApartmentDetailControllerTest,JwtAuthenticationFilterTest,PaymentServiceTest` đạt 32/32. Jest chạy `PaymentHistory.test.jsx`, `PaymentModal.test.js`, `ColumnsTable.test.js` và `NotificationInbox.test.js` đạt 39/39. MySQL cục bộ, E2E và SePay thực tế **NOT RUN**.
+- Bản giao dùng lịch sử của main `8461db3` và merge commit gốc TV4 `6fe7648` trong worktree tách biệt. Workspace gốc tiếp tục giữ E04 và REL-02 để TV5 xử lý riêng.
+
+## INT-07-FINAL — TV5, 2026-12-11
+
+- TV5 chốt chỉ tiêu theo tập hộ khác nhau có hóa đơn còn hiệu lực. Hộ đã đóng phải hoàn tất mọi hóa đơn còn hiệu lực trong dòng. Hóa đơn thiếu định danh hộ không tăng số hộ. Bổ sung `outstanding = receivable - collected` vào DTO và bảng thống kê. Truy vấn đợt tự nguyện lọc rõ loại hóa đơn `CONTRIBUTION`. Dữ liệu lịch sử và đơn giá đã lưu không bị chỉnh.
+- **FIX REQUIRED trước khi push.** Rà mã tại baseline `8461db3` xác nhận API mới `/api/admin/fee-statistics` đi qua matcher `ROLE_ADMIN`. API dùng chung `/api/user/apartment-detail` chỉ yêu cầu xác thực, và controller trả hóa đơn theo căn hộ yêu cầu mà chưa đối chiếu phạm vi cư dân. TV1/TV2 cần phối hợp rà chính sách cấp quyền đọc. Giữ nguyên phạm vi TV1-FINAL và INT-R01.
+- Đã fetch `origin/main` (`8461db3`), `origin/feature/tv4-payment` (`6fe7648`) và `origin/feature/tv5-integration` (`ee3a780`). Nhánh TV5 local vẫn ở `6e2251d`. Lưu bản triển khai trong worktree `target/int-07` để review. Chưa tích hợp vào nhánh TV5, commit hoặc push do blocker. E04 và REL-02 vẫn ở workspace gốc.
+- MySQL regression, E2E và SePay thực tế **NOT RUN**. Không sửa database, chạy migration hoặc bật scheduler.
+- Hai test backend bị ảnh hưởng và test frontend thống kê đều PASS. Hibernate phân tích và bind tham số cho ba truy vấn JPQL theo dialect MySQL khi không kết nối cơ sở dữ liệu. `git diff --check` đạt cho thay đổi theo dõi và file mới.
+
+## INT-07 — TV5, 2026-12-11
+
+Worktree `target/int-07` ở detached HEAD `8461db3` sau khi fetch `origin/main`, TV4 và TV1. Nhánh chính của workspace `feature/tv5-integration` vẫn ở `6e2251d`, là tổ tiên của baseline mới và thiếu 28 commit. Chênh lệch `6fe7648^..6fe7648` của TV4 đã được áp dụng vào worktree bằng `git apply`, chờ duyệt thao tác tích hợp để giữ thông tin tác giả. TV1 `d467282` và INT-R01 giữ phạm vi bàn giao riêng. Thay đổi E04 và REL-02 vẫn nằm trong workspace gốc như trước.
+
+- **INT-07A.** `NavbarLinksAdmin.js`, nhóm `views/user/payment/` và các test liên quan xử lý link có ID, giữ nguyên trang khi thông báo cũ thiếu định danh, bỏ dữ liệu lỗi thời khi đổi hóa đơn và tải lại sau thanh toán. Tài khoản giới hạn kiểm tra bằng danh sách hóa đơn legacy được phép. Phân quyền checkout hiện có tiếp tục do backend thực thi. Việc kiểm tra quyền đọc trực tiếp ở API chi tiết căn hộ dùng chung cần TV1/TV2 rà soát.
+- **INT-07B.** `AdminContributionStatisticsController.java`, `ContributionStatisticsService.java` và tab `ContributionStatistics.jsx` trong trang hóa đơn bổ sung thống kê theo khoảng kỳ, loại và đợt, kèm danh sách hóa đơn chưa hoàn tất. `AdminPaymentController` và `PaymentService.statistics` đặt thống kê hóa đơn theo hạn nộp và dòng tiền theo ngày giao dịch. `admin/homepage` là trang giới thiệu và chưa gọi API thống kê thanh toán. Kiểm tra dữ liệu nguồn qua các khóa kỳ, đợt, hóa đơn và giao dịch trong [API contract DRAFT](API_CONTRACT.md).
+- **INT-07C.** `FeeCampaignManager.jsx` và test hồi quy sửa việc gợi ý đơn giá theo m² vào trường tổng tiền cố định. Với căn 60 m², fixture xác nhận phí QL theo mức dự phòng 7.000 VNĐ/m² là 420.000 VNĐ và phí DV theo cấu hình mẫu 15.000 VNĐ/m² là 900.000 VNĐ. Các ca hiện có bao phủ tổng tiền cố định, thiếu diện tích, phí tự nguyện, khóa chống trùng và retry phí ban đầu. Đơn giá thực tế tiếp tục theo cấu hình đã duyệt. TV5/TV3 cần quyết định cách rà đợt cũ có dấu hiệu nhập nhầm đơn giá.
+- **Kiểm thử backend.** Maven 3.9.9 offline với `-Dtest=*Test` đạt 117/117. Truy vấn thống kê được Hibernate phân tích và bind tham số theo dialect MySQL khi không cấp kết nối JDBC. Suite `ContributionStatisticsIntegrationTests` đã biên dịch. Full MySQL, xác minh quyền admin qua HTTP/MySQL, UI đầu cuối và SePay thực tế đều **NOT RUN**. Phiên môi trường thiếu `TEST_DB_*` và TV5 chọn tiếp tục với các ca không cần MySQL.
+- **Kiểm thử frontend.** `npm.cmd test -- --watchAll=false --runInBand --silent --testTimeout=20000` đạt 91/91 trên 13 suite. Lượt đầu có ca quản lý hộ chạm timeout 5 giây. Lần chạy lại dùng timeout dòng lệnh và giữ nguyên cấu hình repo.
+- **Build và diff.** `CI=false npm.cmd run build` thành công theo cấu hình workflow, có cảnh báo ESLint và source map. `git diff --check` đạt. Kiểm tra khoảng trắng của các file mới cũng đạt.
+- **Bàn giao.** [Yêu cầu truy vết](REQUIREMENTS_TRACEABILITY.md) và [Product Backlog](PRODUCT_BACKLOG.md) cập nhật cho MH-03, MH-04, MH-05, MH-06 và MH-08. Chỉ tiêu thống kê DRAFT chờ TV3/TV4/TV5 rà soát. Bản triển khai hiện nằm ở worktree riêng, chưa commit/push/merge. Không chạy migration, bật scheduler hay chỉnh dữ liệu phát triển.
+
 ## INT-MIGRATION-02F — TV5, 2026-12-09
 
 **APPROVED FOR COMMIT & PUSH** trên `feature/tv3-billing`. TV5 review tĩnh độc lập script SQL, runbook và nhật ký. Codex thực thi và bàn giao bằng chứng PASS RUNTIME của 02E trên MySQL 8.4.13, schema thử `bluemoon_test_migration_02e`. Phê duyệt này áp dụng cho commit và push ba file đã review. Migration vẫn **DRAFT** cho triển khai database thực tế. Mọi lần thực thi ở môi trường khác cần phê duyệt riêng. [Phạm vi nghiệm thu](members/tv3/migrations/DRAFT-bills-status-and-fee-catalog-runbook.md#int-migration-02f--phạm-vi-nghiệm-thu).

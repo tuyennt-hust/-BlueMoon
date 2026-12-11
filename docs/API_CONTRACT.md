@@ -13,7 +13,7 @@
 | Quản trị user / TV1, TV2 | `GET /api/admin/users`, `POST /api/admin/users/add`, `GET/POST /api/admin/users/edit/{id}`, `GET /api/admin/users/resident-info/{userId}`, `POST /api/admin/users/activate/{id}`, `POST /api/admin/users/deactivate/{id}`, `POST /api/admin/users/delete/{id}`, `POST /api/admin/users/batch/activate`, `POST /api/admin/users/batch/delete` | Đường quản trị tài khoản và cư dân. Kiểm tra thống nhất `id`, `userId` và `residentId` |
 | Căn hộ / TV2 | `GET /api/apartments/list`, `GET /api/apartments/filter`, `GET /api/apartments/floors`, `POST /api/apartments/batch-update-status` | Danh sách, lọc, tầng, trạng thái. Rà yêu cầu quyền admin cho thao tác ghi |
 | CRUD căn hộ / TV2 | `GET /api/admin/apartment-list`, `POST /api/admin/apartment-list/add-apartment`, `POST /api/admin/apartment-list/edit-apartment`, `GET /api/admin/apartment-list/edit-apartment/{id}`, `GET /api/admin/apartment-list/residents/{apartmentId}`, `DELETE /api/admin/apartment-list/delete/{id}` | API quản lý căn hộ và lấy dữ liệu cư dân theo ID căn hộ |
-| Hồ sơ căn hộ / TV2 | `GET /api/user/apartment-detail?apartmentNumber={apartmentNumber}` | Hiện trả `apartment`, `residents`, `bills`. Cần xác minh quyền sở hữu với TV1; hồ sơ và payment dùng chung |
+| Hồ sơ căn hộ / TV2 | `GET /api/user/apartment-detail?apartmentNumber={apartmentNumber}` | Trả `apartment`, `residents`, `bills`. Cư dân có thể bỏ `apartmentNumber` để dùng căn hộ của hộ đang cư trú. Admin tra theo số căn như trước |
 | Lọc cư dân / TV2 | `GET /api/residents/filter`, `GET /api/residents/admin/filter` | Bảng admin dùng nhánh admin. Cần kiểm tra quyền vì prefix khác `/api/admin/` |
 | Hóa đơn / TV3 | `GET/POST /api/admin/bills`, `GET/DELETE /api/admin/bills/{id}`, `PUT /api/admin/bills/edit/{id}`, `GET /api/bills/filter` | Danh sách, tạo, sửa, xóa và lọc. Soát nhất quán liên kết căn hộ và dữ liệu tiền/hạn |
 | Hóa đơn, mapping khác / TV3, TV4 | `GET /api/bills/list`, `GET/DELETE /api/bills/{id}`, `POST /api/bills/{id}/mark-paid` | Có mapping, chưa thấy consumer ở route React hiện hành theo báo cáo. Thống nhất với API quản trị trước khi gắn consumer |
@@ -169,7 +169,7 @@ Ghi theo mã tại `feature/tv3-billing` (`AdminFeeTypeController`, `AdminFeeCam
 - **Request:** `{apartmentNumbers: string[] (≥1), period: "YYYY-MM", billType, description, amount, dueDate}`.
   - `billType` chỉ nhận `FIXED_COST` hoặc `SERVICE_COST`; loại khác → `400` `Lô định kỳ chỉ nhận phí quản lý hoặc dịch vụ`.
   - `description` không được rỗng (`@NotBlank`).
-  - `amount` là số nguyên `> 0`.
+  - `amount` là tổng tiền cố định trên một hóa đơn, theo VNĐ nguyên và `> 0`. Lô áp dụng cùng tổng tiền cho mọi căn đã chọn.
   - `dueDate` phải sau hôm nay (`@Future`).
 - **Response `200`:** `{created, alreadyExists, failed, errors: [{apartmentNumber, reason}]}`. `failed = errors.length`.
 - **Xử lý từng căn:**
@@ -186,7 +186,24 @@ Ghi theo mã tại `feature/tv3-billing` (`AdminFeeTypeController`, `AdminFeeCam
 
 - **Link mới:** thông báo phát hành hóa đơn, nhắc hạn và xác nhận thanh toán do `BillService` tạo đều dùng `/user/payment?billId={billId}`.
   - Trước đây hai link là `/bills/{id}/payment` và `/user/apartment-detail`, không khớp route React.
-  - `notificationDestination` của TV5 chỉ so khớp `pathname` `/user/payment` và giữ nguyên `?billId=`.
+  - `notificationDestination` giữ nguyên `?billId=` trên route `/user/payment`.
   - Thông báo thủ công của admin vẫn để `linkAPI = null`, không bị chuyển sang trang thanh toán.
 - **Quyền và trạng thái:** `billId` trên URL chỉ là gợi ý điều hướng. Quyền sở hữu và trạng thái hóa đơn do `POST /api/payments/bills/{billId}/checkout` kiểm tra (đại diện snapshot hoặc tài khoản giới hạn, chặn `PAID` và `CANCELLED`). TV4 đọc `billId` và hiển thị đúng hóa đơn hoặc trạng thái đã thanh toán.
-- **Thông báo cũ:** các bản ghi đã lưu link cũ không bị sửa (không chạy migration dữ liệu). Khi bấm vào, chúng vẫn được đánh dấu đã đọc nhưng không điều hướng, giống trước đây. Nếu cần điều hướng, TV5 có thể thêm alias `/bills/{id}/payment` → `/user/payment?billId={id}` trong `notificationDestination`.
+- **Thông báo cũ:** sau khi đánh dấu đã đọc, `/bills/{id}/payment` với ID số dương mở `/user/payment?billId={id}`. `/user/apartment-detail` thiếu định danh hóa đơn và chỉ hiển thị thông báo giải thích. Dữ liệu đã lưu giữ nguyên.
+- **Hiển thị hóa đơn đích:** trang thanh toán đọc căn hộ đang cư trú từ `GET /api/user/apartment-detail` và đối chiếu snapshot đại diện khi có. Tài khoản giới hạn dùng `GET /api/user/legacy-bills` để đọc và kiểm tra hóa đơn còn trong danh sách sau checkout. Modal đóng và làm mới nếu hóa đơn rời danh sách hoặc phiên mất quyền. Các trường hợp này không xác nhận giao dịch thành công.
+- **INT-07-FIX — quyền đọc chi tiết căn hộ.** Backend tra thành viên Household còn hiệu lực của tài khoản vào ngày hiện tại theo múi giờ dự án. Cư dân được trả dữ liệu của căn hộ tương ứng, các thành viên còn hiệu lực và hóa đơn thuộc hộ đó. Hóa đơn legacy thiếu ID hộ chỉ được trả khi khớp căn hộ và snapshot đại diện của tài khoản. Các ID trong `apartment` khớp với `bills` và `residents` được trả. Cư dân ngoài phạm vi, chưa có hồ sơ, chưa có thành viên Household đang hiệu lực hoặc có quyền giới hạn nhận `403`. Quy tắc phiên hết hiệu lực tiếp tục do bộ lọc xác thực xử lý. Admin yêu cầu số căn và nhận `404` nếu căn không tồn tại.
+
+### INT-07B — Thống kê khoản thu theo kỳ (DRAFT, TV5 đã chốt chỉ tiêu)
+
+`GET /api/admin/fee-statistics?from=YYYY-MM&to=YYYY-MM&feeCode={code}` yêu cầu `ROLE_ADMIN`. `from` và `to` là hai tháng bắt buộc và được tính cả hai đầu. `feeCode` là bộ lọc tùy chọn. Thiếu kỳ, kỳ sai định dạng hoặc `from > to` trả `400`.
+
+- Mỗi dòng có `billingPeriod`, `feeCode`, `campaignCode` và `campaignName`. Phí định kỳ nhóm theo `Bill.billingPeriod` và `Bill.feeCode` (`QL`, `DV`). Hóa đơn `CONTRIBUTION` nhóm theo `FeeCampaign.campaignCode = Bill.campaignId` và lọc theo kỳ của đợt. Đợt tự nguyện chưa có hóa đơn trả dòng bằng 0. Hóa đơn legacy thiếu cả khóa kỳ/loại lẫn khóa đợt nằm ngoài báo cáo.
+- `householdCount` đếm `householdId` khác nhau trên hóa đơn còn hiệu lực (`UNPAID`, `PAID`). Đối với đóng góp, hóa đơn đã lập sau khi xác nhận tham gia là bằng chứng tham gia. `paidHouseholdCount` đếm các hộ đã hoàn tất mọi hóa đơn còn hiệu lực trong dòng. Hóa đơn thiếu định danh hộ vẫn có thể được tính tiền nếu đủ căn cứ xác định kỳ hoặc đợt. Báo cáo không suy ra hộ từ căn hộ hoặc dữ liệu hiện tại.
+- `receivable` là tổng tiền trên các hóa đơn còn hiệu lực. `collected` là tổng tiền giao dịch `SUCCESS` gắn với hóa đơn `PAID`, lấy giao dịch theo ID nhỏ nhất nếu có nhiều bản ghi thành công trên một hóa đơn. `paidBillsWithoutTransaction` đếm hóa đơn `PAID` chưa có giao dịch thành công để đối soát. Các số tiền tính theo VNĐ.
+- `outstanding = receivable - collected` là tổng còn phải thu theo mô hình tất toán hiện hành. Hóa đơn `PAID` thiếu giao dịch có thể làm chênh lệch chỉ tiêu này với tổng của danh sách `outstandingBills`.
+- `outstandingBills` gồm hóa đơn `UNPAID` với `billId`, `householdId`, `apartmentNumber`, `amount`. Hộ không đăng ký tham gia không phát sinh mục phải thu trong báo cáo đóng góp.
+- Đây là ảnh chụp số đã thu cho tập hóa đơn thuộc kỳ đã chọn, bao gồm tất toán sau kỳ. Dòng tiền lọc theo thời điểm giao dịch và thống kê theo hạn nộp tiếp tục dùng `GET /api/admin/payments/statistics`.
+
+### INT-07C — Ngữ nghĩa số tiền phí ban đầu (DRAFT)
+
+`FeeType.defaultAmount` đi cùng `unit`. Với đơn vị chứa `m²` hoặc `m2`, `DefaultInitialFeeService` nhân đơn giá với diện tích hợp lệ và làm tròn VNĐ. `FeeCampaign.defaultAmount`, nếu được nhập, là tổng tiền cố định mỗi hóa đơn và được ưu tiên. Form tạo đợt giữ trường này trống khi chọn loại phí theo diện tích, trừ khi người dùng nhập tổng tiền cố định. `QL` dự phòng `7.000 VNĐ/m²` và `DV` dự phòng theo `ApartmentFeeUnit.serviceFeePerM2` khi chưa có giá hợp lệ ở cấp đợt/loại phí.

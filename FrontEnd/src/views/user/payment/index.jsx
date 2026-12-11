@@ -6,7 +6,6 @@ import {
   Button,
   Flex,
   Input,
-  Select,
   SimpleGrid,
   Table,
   Tbody,
@@ -27,10 +26,14 @@ const API_BASE_URL = process.env.REACT_APP_API_BASE_URL;
 export default function Settings() {
   const [searchParams] = useSearchParams();
   const requestedBillId = searchParams.get("billId");
+  return <PaymentPage key={requestedBillId === null ? "list" : `bill:${requestedBillId}`}
+    requestedBillId={requestedBillId} />;
+}
+
+function PaymentPage({ requestedBillId }) {
   const isValidBillId = requestedBillId !== null && /^[1-9]\d*$/.test(requestedBillId);
   const targetBillId = isValidBillId ? requestedBillId : null;
-  const [apartments, setApartments] = useState([]);
-  const [selectedApartment, setSelectedApartment] = useState("");
+  const [apartmentNumber, setApartmentNumber] = useState("");
   const [tableBillData, setTableBillData] = useState([]);
   const [error, setError] = useState("");
   const [billNotice, setBillNotice] = useState("");
@@ -41,17 +44,19 @@ export default function Settings() {
   const [historyPages, setHistoryPages] = useState(0);
   const [historyFrom, setHistoryFrom] = useState("");
   const [historyTo, setHistoryTo] = useState("");
+  const [refreshVersion, setRefreshVersion] = useState(0);
+  const refreshData = useCallback(() => setRefreshVersion((version) => version + 1), []);
 
-  const fetchApartments = useCallback(async () => {
+  const fetchApartments = useCallback(async (signal) => {
     const token = localStorage.getItem("token");
     const headers = { Authorization: `Bearer ${token}` };
 
-    setAccessMode("loading");
     setError("");
-    setBillNotice(requestedBillId !== null && !isValidBillId
-      ? "Liên kết hóa đơn không hợp lệ."
-      : "");
-    setTableBillData([]);
+    setBillNotice("");
+    if (requestedBillId !== null && !isValidBillId) {
+      setBillNotice("Liên kết hóa đơn không hợp lệ.");
+      return;
+    }
 
     try {
       if (!token) {
@@ -59,32 +64,42 @@ export default function Settings() {
       }
 
       const response = await axios.get(`${API_BASE_URL}/api/user/home`, {
-        headers,
+        headers, signal,
       });
+      if (signal.aborted) return;
 
-      const apartmentList = response.data.resident?.apartmentNumbers || [];
-      setApartments(apartmentList);
+      const resident = response.data.resident;
       setAccessMode("resident");
 
-      if (apartmentList.length > 0) {
-        setSelectedApartment(apartmentList[0]);
-      } else if (!targetBillId) {
-        setError("No apartments found for this user.");
+      let apartmentDetails;
+      try {
+        const current = await axios.get(`${API_BASE_URL}/api/user/apartment-detail`, { headers, signal });
+        if (signal.aborted) return;
+        apartmentDetails = current.data;
+      } catch (detailError) {
+        if (signal.aborted) return;
+        setApartmentNumber("");
+        setTableBillData([]);
+        const denied = [403, 404].includes(detailError.response?.status);
+        if (targetBillId) {
+          setBillNotice(denied ? "Không tìm thấy hóa đơn này hoặc bạn không có quyền truy cập."
+            : "Không tải được hóa đơn. Vui lòng thử lại.");
+        } else {
+          setError(denied ? "Bạn chưa có căn hộ được cấp quyền xem."
+            : "Không tải được hóa đơn. Vui lòng thử lại.");
+        }
+        return;
       }
 
-      if (!targetBillId) return;
-
-      const apartmentResponses = await Promise.all(apartmentList.map((apartmentNumber) =>
-        axios.get(
-          `${API_BASE_URL}/api/user/apartment-detail?apartmentNumber=${encodeURIComponent(apartmentNumber)}`,
-          { headers },
-        )));
-      const matchingApartmentIndex = apartmentResponses.findIndex((apartmentResponse) =>
-        (apartmentResponse.data?.bills || []).some((bill) => String(bill.id) === targetBillId));
-      const matchingBill = matchingApartmentIndex < 0
-        ? null
-        : apartmentResponses[matchingApartmentIndex].data.bills
-          .find((bill) => String(bill.id) === targetBillId);
+      const bills = apartmentDetails?.bills || [];
+      setApartmentNumber(apartmentDetails?.apartment?.apartmentNumber || "");
+      if (!targetBillId) {
+        setTableBillData(bills);
+        return;
+      }
+      const matchingBill = bills.find((bill) => String(bill.id) === targetBillId
+        && (bill.representativeResidentIdAtIssue == null
+          || String(bill.representativeResidentIdAtIssue) === String(resident?.id)));
 
       if (!matchingBill) {
         setTableBillData([]);
@@ -92,7 +107,6 @@ export default function Settings() {
         return;
       }
 
-      setSelectedApartment(matchingBill.apartmentNumber || apartmentList[matchingApartmentIndex]);
       setTableBillData([matchingBill]);
       if (matchingBill.status === "PAID") {
         setBillNotice("Hóa đơn này đã được thanh toán.");
@@ -102,13 +116,16 @@ export default function Settings() {
         setBillNotice("");
       }
     } catch (error) {
+      if (signal.aborted) return;
+      setTableBillData([]);
+      setApartmentNumber("");
       if (error.response?.status === 403) {
         try {
           if (!token) throw new Error("Authentication failed: No token found!");
-          const legacyResponse = await axios.get(`${API_BASE_URL}/api/user/legacy-bills`, { headers });
+          const legacyResponse = await axios.get(`${API_BASE_URL}/api/user/legacy-bills`, { headers, signal });
+          if (signal.aborted) return;
           const legacyBills = legacyResponse.data || [];
           setAccessMode("restricted");
-          setApartments([]);
 
           if (targetBillId) {
             const matchingBill = legacyBills.find((bill) => String(bill.id) === targetBillId);
@@ -124,6 +141,7 @@ export default function Settings() {
           }
           setError("");
         } catch (legacyError) {
+          if (signal.aborted) return;
           setAccessMode("unavailable");
           setBillNotice(legacyError.response?.status === 401
             ? "Phiên đăng nhập không còn quyền xem hóa đơn này."
@@ -140,41 +158,12 @@ export default function Settings() {
             ? "Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại."
             : "Không tải được hóa đơn hoặc bạn không có quyền truy cập.");
       } else {
-        console.error("Error fetching apartments:", error);
         setError("Failed to load apartments. Please try again.");
       }
     }
   }, [isValidBillId, requestedBillId, targetBillId]);
 
-  const fetchBillData = useCallback(async () => {
-    if (!selectedApartment || targetBillId) return;
-
-    try {
-      const token = localStorage.getItem("token");
-      if (!token) {
-        throw new Error("Authentication failed: No token found!");
-      }
-
-      const response = await axios.get(
-        `${API_BASE_URL}/api/user/apartment-detail?apartmentNumber=${selectedApartment}`,
-        {
-          headers: {
-            Authorization: `Bearer ${token}`,
-          },
-        }
-      );
-
-      const apartmentDetails = response.data || {};
-      const bills = apartmentDetails.bills || [];
-      setTableBillData(bills);
-      setError("");
-    } catch (error) {
-      console.error("Error fetching bills:", error);
-      setError("Failed to load bills for the selected apartment.");
-    }
-  }, [selectedApartment, targetBillId]);
-
-  const fetchHistory = useCallback(async () => {
+  const fetchHistory = useCallback(async (signal) => {
     if (accessMode !== "resident") return;
     if (Boolean(historyFrom) !== Boolean(historyTo)) {
       setHistoryError("Hãy chọn cả ngày bắt đầu và ngày kết thúc để lọc lịch sử.");
@@ -188,6 +177,7 @@ export default function Settings() {
       const token = localStorage.getItem("token");
       if (!token) throw new Error("Authentication failed: No token found!");
       const response = await axios.get(`${API_BASE_URL}/api/payments/history`, {
+        signal,
         params: {
           page: historyPage,
           size: 10,
@@ -196,26 +186,28 @@ export default function Settings() {
         },
         headers: { Authorization: `Bearer ${token}` },
       });
+      if (signal.aborted) return;
       setTransactions(response.data.content || []);
       setHistoryPages(response.data.totalPages || 0);
       setHistoryError("");
     } catch (requestError) {
+      if (signal.aborted) return;
       setTransactions([]);
       setHistoryError(requestError.response?.data?.error || "Không tải được lịch sử thanh toán.");
     }
   }, [accessMode, historyPage, historyFrom, historyTo]);
 
   useEffect(() => {
-    fetchApartments();
-  }, [fetchApartments]);
+    const controller = new AbortController();
+    fetchApartments(controller.signal);
+    return () => controller.abort();
+  }, [fetchApartments, refreshVersion]);
 
   useEffect(() => {
-    fetchBillData();
-  }, [fetchBillData]);
-
-  useEffect(() => {
-    fetchHistory();
-  }, [fetchHistory]);
+    const controller = new AbortController();
+    fetchHistory(controller.signal);
+    return () => controller.abort();
+  }, [fetchHistory, refreshVersion]);
 
   const formatDateTime = (value) => value ? new Date(value).toLocaleString("vi-VN") : "—";
 
@@ -228,25 +220,10 @@ export default function Settings() {
         </Alert>
       )}
       <Flex mb="20px" align="center" direction="column">
-        {accessMode === "resident" && (
-          <>
-            <Text fontSize="xl" fontWeight="bold" mb="10px">
-              Select Your Apartment
-            </Text>
-            <Select
-              placeholder="Choose an apartment"
-              value={selectedApartment}
-              onChange={(e) => setSelectedApartment(e.target.value)}
-              width={{ base: "100%", md: "300px" }}
-              mb="20px"
-            >
-              {apartments.map((apartment) => (
-                <option key={apartment} value={apartment}>
-                  {apartment}
-                </option>
-              ))}
-            </Select>
-          </>
+        {accessMode === "resident" && requestedBillId === null && apartmentNumber && (
+          <Text fontSize="xl" fontWeight="bold" mb="10px">
+            Căn hộ đang cư trú {apartmentNumber}
+          </Text>
         )}
         {error && (
           <Text color="red.500" mb="10px">
@@ -262,7 +239,8 @@ export default function Settings() {
         <ColumnsTable
           columnsConfig={columnsBillDataColumns}
           tableData={tableBillData}
-          refreshData={fetchBillData}
+          refreshData={refreshData}
+          restricted={accessMode === "restricted"}
         />
       </SimpleGrid>
 
