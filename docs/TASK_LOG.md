@@ -1,5 +1,14 @@
 # Nhật ký công việc BlueMoon
 
+### 2026-12-11 — TV1, AUTH security blocker và JWT role consistency — `feature/tv1-auth`
+
+- Rà soát controller mapping: bảo vệ `/admin/**`, `/api/admin/**`, `/api/residents/admin/**`, POST `/api/residents/*/update/apartment`, POST `/api/apartments/batch-update-status`, POST `/api/bills/{id}/mark-paid` và DELETE `/api/bills/{id}` bằng `ROLE_ADMIN`. Chuyển matcher `/api/contributions/admin/**` và `/api/contribution-types/admin/**` lên trước matcher `permitAll` tổng quát để loại bỏ shadowing; unauthenticated request trả `401`, USER đã xác thực nhưng thiếu role trả `403`. Các route USER/payment/webhook không thuộc danh sách này được giữ nguyên; restricted-bill allowlist không đổi.
+- `JwtAuthenticationFilter` xác minh JWT, đọc account một lần, chuẩn hóa và đối chiếu role claim với DB; dùng cùng authority đã đối chiếu khi tạo `Authentication`. Bổ sung test role đổi sau khi đối chiếu để chứng minh authority không đổi theo lần đọc DB tiếp theo.
+- Test mục tiêu Security/Auth: **29/29 PASS** (`JwtAuthenticationFilterTest`, `JwtServiceTest`, `CustomUserDetailsServiceTest`, `RoleNormalizationTest`, `AuthControllerTest`, `AdminListApartmentControllerTest`). Bổ sung `AdminEndpointSecurityIntegrationTest` dùng MockMvc và JWT ký thật; chưa chạy được vì thiếu `TEST_DB_URL`, `TEST_DB_USERNAME`, `TEST_DB_PASSWORD` và `APP_JWT_SECRET`.
+- Backend full: **195 tests, 144 pass, 0 failures, 51 errors**. Integration context bị chặn bởi guard `Missing required test environment variable: TEST_DB_URL`; không kết nối hay sửa database. `git diff --check` PASS.
+- Frontend: Jest **13 suites, 12 pass, 1 fail; 89 tests, 88 pass, 1 fail**. `HouseholdManagementModal.test.jsx` có timeout/không tìm thấy option “Cư dân mới”, ngoài phạm vi auth; không sửa fixture hoặc UI. Production build PASS, có warning source map/ESLint sẵn có.
+- Bàn giao **NOT READY – CÒN LỖI**: cần cấu hình test DB/JWT để chạy integration security và full regression; cần xử lý/đánh giá riêng frontend test thất bại. Working tree đã có thay đổi role/JWT/test chưa commit từ trước khi bắt đầu phiên; các thay đổi thuộc phạm vi được giữ lại cùng phần sửa bảo mật trong commit nhiệm vụ.
+
 ### 2026-12-10 — AUTH-R07/R08/R09, TV1 phối hợp TV5
 
 - Chốt API login: thành công `200` trả JSON `{token}`, sai thông tin `401/AUTH_INVALID_CREDENTIALS`, tài khoản vô hiệu hóa `403/AUTH_ACCOUNT_DISABLED` chỉ sau khi xác minh đúng mật khẩu, lỗi hệ thống `500/AUTH_SYSTEM_ERROR`; role chỉ có `ROLE_ADMIN` và `ROLE_USER`. TV5 còn review contract.
