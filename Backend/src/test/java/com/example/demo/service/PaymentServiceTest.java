@@ -125,6 +125,19 @@ class PaymentServiceTest {
     }
 
     @Test
+    void restrictedFormerRepresentativeCannotCheckoutBillWhenOwnershipCheckFails() {
+        Bill bill = bill(12L, 42L, "RF001", 250_000d, BillStatus.UNPAID, LocalDate.now());
+        when(billRepository.findByIdForUpdate(12L)).thenReturn(Optional.of(bill));
+        when(userRepository.findByName("former-rep")).thenReturn(user(42L, true));
+        when(userService.canRestrictedUserAccessBill("former-rep", 12L)).thenReturn(false);
+
+        assertThrows(AccessDeniedException.class,
+                () -> paymentService.createCheckout(12L, "former-rep"));
+        verify(userService).canRestrictedUserAccessBill("former-rep", 12L);
+        verifyNoInteractions(transactionRepository);
+    }
+
+    @Test
     void webhookRejectsInvalidApiKeyBeforeLookingUpBills() {
         assertThrows(SecurityException.class,
                 () -> paymentService.processSepayWebhook(webhook(88L, 250_000L, "pay RF001"), "Apikey wrong"));

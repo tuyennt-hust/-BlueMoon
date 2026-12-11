@@ -11,6 +11,7 @@ import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.authentication.AuthenticationServiceException;
 import org.springframework.security.authentication.BadCredentialsException;
 import org.springframework.security.authentication.DisabledException;
+import org.springframework.security.core.userdetails.UsernameNotFoundException;
 import org.springframework.security.core.AuthenticationException;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.Authentication;
@@ -67,7 +68,7 @@ public class AuthController {
             authentication = authenticationManager.authenticate(
                     new UsernamePasswordAuthenticationToken(loginRequest.getUsername(), loginRequest.getPassword())
             );
-        } catch (BadCredentialsException | org.springframework.security.core.userdetails.UsernameNotFoundException ex) {
+        } catch (BadCredentialsException | UsernameNotFoundException ex) {
             return invalidCredentials();
         } catch (DisabledException ex) {
             return account != null && passwordVerified && !account.isActivation()
@@ -76,7 +77,9 @@ public class AuthController {
         } catch (AuthenticationServiceException ex) {
             return authenticationSystemError();
         } catch (AuthenticationException ex) {
-            return invalidCredentials();
+            // Only explicit credential failures map to 401. Unknown provider/manager
+            // failures are operational errors and must not look like bad credentials.
+            return authenticationSystemError();
         }
 
         try {
@@ -92,6 +95,9 @@ public class AuthController {
                 return authenticationSystemError();
             }
             String jwt = jwtService.generateToken(userDetails.getUsername(), role);
+            if (jwt == null || jwt.isBlank()) {
+                return authenticationSystemError();
+            }
             return ResponseEntity.ok(Map.of("token", jwt));
         } catch (RuntimeException ex) {
             return authenticationSystemError();

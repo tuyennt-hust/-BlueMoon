@@ -50,7 +50,29 @@ import illustration from "assets/img/auth/auth.png";
 import { FcGoogle } from "react-icons/fc";
 import { MdOutlineRemoveRedEye } from "react-icons/md";
 import { RiEyeCloseLine } from "react-icons/ri";
-import { API_BASE_URL, getValidTokenPayload } from "services/apiConfig";
+import { jwtDecode } from "jwt-decode";
+import { API_BASE_URL } from "services/apiConfig";
+
+export const getLoginTokenPayload = (token) => {
+  if (typeof token !== "string") return null;
+  const parts = token.split(".");
+  if (parts.length !== 3 || parts.some((part) => !part)) return null;
+
+  try {
+    const payload = jwtDecode(token);
+    const now = Math.floor(Date.now() / 1000);
+    const hasRequiredClaims =
+      typeof payload.sub === "string" && payload.sub.trim().length > 0 &&
+      typeof payload.iat === "number" && Number.isFinite(payload.iat) &&
+      typeof payload.exp === "number" && Number.isFinite(payload.exp) &&
+      payload.exp > payload.iat && payload.exp > now;
+    const hasSupportedRole = payload.role === "ROLE_ADMIN" || payload.role === "ROLE_USER";
+
+    return hasRequiredClaims && hasSupportedRole ? payload : null;
+  } catch {
+    return null;
+  }
+};
 
 function SignIn() {
   // Chakra color mode
@@ -81,7 +103,7 @@ function SignIn() {
   useEffect(() => {
     const token = localStorage.getItem("token");
     if (token) {
-      const tokenPayload = getValidTokenPayload(token);
+      const tokenPayload = getLoginTokenPayload(token);
       if (tokenPayload) {
 
         toast({
@@ -145,7 +167,7 @@ function SignIn() {
         throw new Error("Invalid authentication response.");
       }
 
-      const tokenPayload = getValidTokenPayload(data.token);
+      const tokenPayload = getLoginTokenPayload(data.token);
       if (!tokenPayload) {
         throw new Error("Invalid or expired token.");
       }

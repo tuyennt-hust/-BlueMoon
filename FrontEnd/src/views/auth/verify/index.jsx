@@ -108,8 +108,6 @@ function SignIn() {
   const handleSend = async () => {
     const requestBody = { otp: OTP }; // Create a JSON object containing the OTP
   
-    console.log('Data sent to backend:', JSON.stringify(requestBody, null, 2)); // ✅ Log the sent data
-  
     try {
       const resendResponse = await fetch(`${API_BASE_URL}/api/auth/verify-otp`, {
         method: 'POST',
@@ -171,8 +169,7 @@ function SignIn() {
           navigate('/auth/sign-up');
         }, 2000);
       }
-    } catch (error) {
-      console.error('Error sending OTP:', error);
+    } catch {
       toast({
         title: 'Connection Error!',
         description: 'Please try again later.',

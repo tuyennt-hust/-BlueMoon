@@ -63,7 +63,7 @@ class JwtAuthenticationFilterTest {
 
         assertEquals(200, checkoutResponse.getStatus());
         assertTrue(SecurityContextHolder.getContext().getAuthentication().getAuthorities().stream()
-                .anyMatch(authority -> "ROLE_LEGACY_BILL_ONLY".equals(authority.getAuthority())));
+                .anyMatch(authority -> "ROLE_USER".equals(authority.getAuthority())));
         verify(filterChain).doFilter(checkout, checkoutResponse);
     }
 
@@ -90,20 +90,26 @@ class JwtAuthenticationFilterTest {
     }
 
     @Test
-    void restrictedAccountCannotReadGeneralResidentOrBillRoutes() throws Exception {
+    void restrictedAccountCannotReadHouseholdOrGeneralResidentAndBillRoutes() throws Exception {
         User user = restrictedUser();
         when(jwtService.extractUsername("token")).thenReturn("resident");
         when(userRepository.findByName("resident")).thenReturn(user);
         when(billRepository.existsByRepresentativeResidentIdAtIssueAndStatus(12L, BillStatus.UNPAID))
                 .thenReturn(true);
 
-        MockHttpServletRequest request = request("GET", "/api/bills/list");
-        MockHttpServletResponse response = new MockHttpServletResponse();
-        new JwtAuthenticationFilter(jwtService, userRepository, billRepository)
-                .doFilter(request, response, filterChain);
+        for (MockHttpServletRequest request : List.of(
+                request("GET", "/api/bills/list"),
+                request("GET", "/api/user/households/head-change-eligibility"),
+                request("POST", "/api/user/households/21/head-change-requests"),
+                request("PUT", "/api/admin/household-members/12/status"))) {
+            SecurityContextHolder.clearContext();
+            MockHttpServletResponse response = new MockHttpServletResponse();
+            new JwtAuthenticationFilter(jwtService, userRepository, billRepository)
+                    .doFilter(request, response, filterChain);
 
-        assertEquals(403, response.getStatus());
-        verify(filterChain, never()).doFilter(request, response);
+            assertEquals(403, response.getStatus(), request.getMethod() + " " + request.getServletPath());
+            verify(filterChain, never()).doFilter(request, response);
+        }
     }
 
     @Test
