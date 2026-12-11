@@ -1,5 +1,35 @@
 # Nhật ký công việc BlueMoon
 
+### 2026-12-11 — TV1-FINAL-02, TV5 — nghiệm thu TV1-FINAL-01
+
+- TV5 duyệt `RESIDENT → ROLE_USER`, từ chối role không hợp lệ, `401` khi chưa xác thực hợp lệ và `403` khi tài khoản thiếu quyền. `API_CONTRACT.md` và `PROJECT_CONTEXT.md` ghi phần auth đã duyệt. `PRODUCT_BACKLOG.md` ghi kết quả BM-01 và mức kiểm chứng BM-04.
+- Baseline bàn giao là TV1 `72778fe` trên `main` `8461db3`. Áp dụng bản vá trong worktree cô lập. Đối chiếu blob của bản vá và chạy `git diff --check`. Phần cập nhật sau bản vá chỉ gồm tài liệu.
+- Chấp nhận bằng chứng TV1-FINAL-01 gồm Backend 201/201, Frontend 89/89, F07 11/11 và security regression trong phạm vi đã thử. Giữ PB-V1-02 ở trạng thái BLOCKED vì ca OTP thiếu cấu hình thử. INT-R01, E2E trình duyệt và SePay thực tế theo dõi riêng.
+
+### 2026-12-11 — TV1-FINAL-01, TV5 — PASS trong phạm vi F07, chờ review
+
+- Fetch và đối chiếu `origin/feature/tv1-auth` tại `72778fe`, `origin/main` tại `8461db3`. Bản vá dựa trên bản xuất TV1 để giữ công việc chưa commit ở workspace TV5. Bàn giao cho TV5 review cùng các consumer TV1–TV4 trước khi tích hợp file dùng chung.
+- Mã tại `6f3d4cd` từ chối role database `RESIDENT` với HTTP 403. `72778fe` đã chuẩn hóa `RESIDENT` thành `ROLE_USER` nhất quán giữa database, JWT và Spring Security. `JwtAuthenticationFilter.java` nay trả 401 cho session có role database thiếu hoặc không hợp lệ, đồng nhất với Bearer. Quyền quản trị và giới hạn hóa đơn vẫn được kiểm tra theo tài khoản hiện hành.
+- `AdminEndpointSecurityIntegrationTest.java` bổ sung 6 ca về đăng nhập cư dân, role không hợp lệ và JWT admin cũ. `NotificationIntegrationTests.java` cập nhật ca thiếu xác thực theo 401 của `HomeSecurity`, giữ kiểm tra 403 cho tài khoản bị giới hạn hóa đơn. `API_CONTRACT.md` ghi mapping và mã trạng thái mới ở trạng thái DRAFT.
+- Maven 3.9.9, Java 17 trên MySQL 8.4 chỉ dùng schema `bluemoon_test`. `mvn -o -B -ntp -Dtest=NotificationIntegrationTests,HouseholdBillingIntegrationTests,PaymentIntegrationTests test` tại `6f3d4cd` tái hiện 11 lỗi 403 trong 44 ca (8 Notification, 2 HouseholdBilling, 1 Payment). `mvn -o -B -ntp test` tại `72778fe` đạt 194/195, ca còn lỗi là kỳ vọng 403 khi thực tế trả 401. Cùng suite sau bản vá đạt 201/201, gồm cả 44 ca thuộc ba lớp trên. `npm.cmd test -- --watchAll=false --runInBand` đạt 89/89.
+- Payment xác minh checkout hóa đơn của tài khoản hợp lệ và từ chối hóa đơn căn hộ khác. Quyền đọc trực tiếp chi tiết căn hộ thuộc INT-R01 và tiếp tục theo dõi riêng. Chưa chạy E2E trình duyệt hoặc xác minh SePay thực tế.
+
+### 2026-12-11 — TV1, AUTH security blocker và JWT role consistency — `feature/tv1-auth`
+
+- Rà soát controller mapping: bảo vệ `/admin/**`, `/api/admin/**`, `/api/residents/admin/**`, POST `/api/residents/*/update/apartment`, POST `/api/apartments/batch-update-status`, POST `/api/bills/{id}/mark-paid` và DELETE `/api/bills/{id}` bằng `ROLE_ADMIN`. Chuyển matcher `/api/contributions/admin/**` và `/api/contribution-types/admin/**` lên trước matcher `permitAll` tổng quát để loại bỏ shadowing; unauthenticated request trả `401`, USER đã xác thực nhưng thiếu role trả `403`. Các route USER/payment/webhook không thuộc danh sách này được giữ nguyên; restricted-bill allowlist không đổi.
+- `JwtAuthenticationFilter` xác minh JWT, đọc account một lần, chuẩn hóa và đối chiếu role claim với DB; dùng cùng authority đã đối chiếu khi tạo `Authentication`. Bổ sung test role đổi sau khi đối chiếu để chứng minh authority không đổi theo lần đọc DB tiếp theo.
+- Test mục tiêu Security/Auth: **29/29 PASS** (`JwtAuthenticationFilterTest`, `JwtServiceTest`, `CustomUserDetailsServiceTest`, `RoleNormalizationTest`, `AuthControllerTest`, `AdminListApartmentControllerTest`). Bổ sung `AdminEndpointSecurityIntegrationTest` dùng MockMvc và JWT ký thật; chưa chạy được vì thiếu `TEST_DB_URL`, `TEST_DB_USERNAME`, `TEST_DB_PASSWORD` và `APP_JWT_SECRET`.
+- Backend full: **195 tests, 144 pass, 0 failures, 51 errors**. Integration context bị chặn bởi guard `Missing required test environment variable: TEST_DB_URL`; không kết nối hay sửa database. `git diff --check` PASS.
+- Frontend: Jest **13 suites, 12 pass, 1 fail; 89 tests, 88 pass, 1 fail**. `HouseholdManagementModal.test.jsx` có timeout/không tìm thấy option “Cư dân mới”, ngoài phạm vi auth; không sửa fixture hoặc UI. Production build PASS, có warning source map/ESLint sẵn có.
+- Bàn giao **NOT READY – CÒN LỖI**: cần cấu hình test DB/JWT để chạy integration security và full regression; cần xử lý/đánh giá riêng frontend test thất bại. Working tree đã có thay đổi role/JWT/test chưa commit từ trước khi bắt đầu phiên; các thay đổi thuộc phạm vi được giữ lại cùng phần sửa bảo mật trong commit nhiệm vụ.
+
+### 2026-12-10 — AUTH-R07/R08/R09, TV1 phối hợp TV5
+
+- Chốt API login: thành công `200` trả JSON `{token}`, sai thông tin `401/AUTH_INVALID_CREDENTIALS`, tài khoản vô hiệu hóa `403/AUTH_ACCOUNT_DISABLED` chỉ sau khi xác minh đúng mật khẩu, lỗi hệ thống `500/AUTH_SYSTEM_ERROR`; role chỉ có `ROLE_ADMIN` và `ROLE_USER`. TV5 còn review contract.
+- Backend: `AuthController` không phân biệt tài khoản không tồn tại với mật khẩu sai, không lộ trạng thái tài khoản vô hiệu hóa, trả JWT trong JSON; `GlobalExceptionHandler` dùng mã/message cố định; `JwtAuthenticationFilter` không gán role `ROLE_LEGACY_BILL_ONLY`.
+- Frontend: kiểm tra `exp` và role trước khi ghi `localStorage`, xóa token hỏng/hết hạn/sai role; `AuthGuard` chặn `ROLE_USER` vào route admin và không redirect lặp.
+- Test: `AuthControllerTest`, `JwtAuthenticationFilterTest` và `GlobalExceptionHandlerTest` PASS với `\.\mvnw.cmd -q '-Dtest=AuthControllerTest,JwtAuthenticationFilterTest,GlobalExceptionHandlerTest' test` (12 tests). Frontend `AuthGuard.test.js` PASS 4/4; `npm.cmd run build` PASS WITH WARNINGS do các warning ESLint có sẵn. `git diff --check` PASS.
+- Còn chờ: TV1 rà diff cuối; TV5 review `API_CONTRACT.md`, test tích hợp và xác nhận tương thích các consumer login.
 ## INT-MIGRATION-02F — TV5, 2026-12-09
 
 **APPROVED FOR COMMIT & PUSH** trên `feature/tv3-billing`. TV5 review tĩnh độc lập script SQL, runbook và nhật ký. Codex thực thi và bàn giao bằng chứng PASS RUNTIME của 02E trên MySQL 8.4.13, schema thử `bluemoon_test_migration_02e`. Phê duyệt này áp dụng cho commit và push ba file đã review. Migration vẫn **DRAFT** cho triển khai database thực tế. Mọi lần thực thi ở môi trường khác cần phê duyệt riêng. [Phạm vi nghiệm thu](members/tv3/migrations/DRAFT-bills-status-and-fee-catalog-runbook.md#int-migration-02f--phạm-vi-nghiệm-thu).
@@ -127,6 +157,19 @@ Tổng nghiệm thu trình duyệt **10 PASS, 1 PARTIAL, 1 BLOCKED**.
 - `HouseholdService.statusFor` tại `a9a7fb7` có thể ánh xạ `occupancyType = null` của hộ đang cư trú thành `OCCUPIED`. TV2 xác nhận cách xử lý dữ liệu legacy trước khi dùng trạng thái này trong tích hợp phí.
 - `docs/members/tv2/DECISIONS.md` còn một mục chờ xác nhận dùng khóa cũ theo `householdId`. TV2 đối chiếu và đồng bộ mục đó với `TRANS-07` và `APT-02`, dùng `apartmentId + period + feeCode`.
 
+### 2026-12-09 — BM-01/BM-04, TV1 phối hợp TV5
+
+TV5 đã đồng ý quy ước log an toàn cho chức năng đăng nhập trên Frontend và Backend: không ghi username, password, request body, token/JWT, Authorization header, raw response hoặc parsed response chứa thông tin xác thực. Đã sửa handler đăng nhập và Axios interceptor để không ghi các dữ liệu này.
+
+Đã thống nhất đăng nhập sai trả HTTP 401 với JSON `code=AUTH_INVALID_CREDENTIALS` và thông báo chung `Invalid username or password`; Frontend hiển thị `Username or password is incorrect.`. Đã sửa `AuthController`, `GlobalExceptionHandler`, `FrontEnd/src/views/auth/signIn/index.jsx` và `FrontEnd/src/services/apiConfig.js`.
+
+Kiểm tra: Frontend production build PASS WITH WARNINGS (warning có sẵn ngoài phạm vi); Backend compile PASS; login đúng HTTP 200 và có JWT; login sai HTTP 401, đúng mã/thông báo, không echo credentials/token. `git diff --check` PASS. Backend test suite chưa chạy hết do thiếu `TEST_DB_URL`, kết quả môi trường: 41 tests, 0 failures, 25 errors khi khởi tạo context.
+
+### 2026-12-10 — TV1-F05/F06 và regression auth
+
+- Sửa `UserModal` để validation không gọi `trim()` trên giá trị thiếu; chuẩn hóa lỗi runtime của đăng ký thành JSON `AUTH_REGISTRATION_FAILED` với thông báo chung, không trả chi tiết exception. Form đăng ký cũng không ghi request/response nhạy cảm ra console.
+- Frontend regression: `npm.cmd test -- --watchAll=false` đạt **21/21 PASS**; `npm.cmd run build` đạt **PASS WITH WARNINGS** với cảnh báo có sẵn ngoài phạm vi thay đổi. `git diff --check` đạt PASS.
+- Regression runtime login sai và Backend suite chưa chạy được trong môi trường này vì MySQL `127.0.0.1:3306` chưa hoạt động và chưa có cấu hình `TEST_DB_*`; Backend compile chưa hoàn tất do Maven phải tải dependency mới.
 | 2026-12-07 | BILL-02 / T05, TV3 | Sau merge main (df55c67), khóa số căn khi sửa bill để giữ lịch sử phát hành; cập nhật tiền/hạn không ghi đè trạng thái thanh toán. Hai API xóa cùng gỡ liên kết căn hộ. Kiểm tra bằng MockMvc và MySQL thử riêng: `mvn test` đạt 29/29, gồm hai ca CRUD theo hai đường xóa. `npm.cmd run build` thành công. T06 và việc tự sinh phí theo hộ vẫn DRAFT, chờ chốt kỳ và nguồn xác nhận thuê. |
 
 ## Cách cập nhật

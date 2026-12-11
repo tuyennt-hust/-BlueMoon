@@ -58,11 +58,7 @@ public class RegisterAuthController {
 
     @PostMapping("/resend-otp")
     public ResponseEntity<?> resendOTP(HttpSession session) {
-        System.out.println("🔥 Resend OTP - Session ID: " + session.getId());
-        System.out.println("🔥 Email in session: " + session.getAttribute("email"));
-    	System.out.println("=== Nhận request resend OTP ===");
         String email = (String) session.getAttribute("email");
-        System.out.println("email" + email);
 
         if (email == null) {
             return ResponseEntity.badRequest().body(Map.of("message", "Không tìm thấy email trong session!"));

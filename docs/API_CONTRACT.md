@@ -1,6 +1,20 @@
 # API contract BlueMoon — DRAFT
 
-**Trạng thái DRAFT.** TV5 điều phối. TV1–4 và các bên gọi API duyệt theo module. Bảng dưới đây ghi mapping và lời gọi thấy trong NHIỆM VỤ 01. Từng method, tham số, payload, status, quyền và hành vi cần được xác minh trước khi dùng làm contract triển khai.
+**Trạng thái DRAFT, trừ các mục đã ghi rõ phê duyệt.** TV5 điều phối. TV1–4 và các bên gọi API duyệt theo module. Bảng dưới đây ghi mapping và lời gọi thấy trong NHIỆM VỤ 01. Từng method, tham số, payload, status, quyền và hành vi cần được xác minh trước khi dùng làm contract triển khai.
+
+## Quy ước lỗi đăng nhập — đã thống nhất TV1/TV5
+
+`POST /api/auth/login` trả `200 OK`, `Content-Type: application/json` và JSON `{\"token\":\"<JWT>\"}` khi đăng nhập hợp lệ. Khi username hoặc password không hợp lệ, API trả `401 Unauthorized` với JSON `{\"code\":\"AUTH_INVALID_CREDENTIALS\",\"message\":\"Invalid username or password\"}`. Không phân biệt tài khoản không tồn tại với password sai.
+
+Tài khoản bị vô hiệu hóa chỉ trả `403 Forbidden` với `{\"code\":\"AUTH_ACCOUNT_DISABLED\",\"message\":\"Account is disabled\"}` sau khi đã xác minh đúng mật khẩu; nếu mật khẩu không đúng thì vẫn trả lỗi `401` chung. Lỗi hệ thống xác thực trả `500 Internal Server Error` với `{\"code\":\"AUTH_SYSTEM_ERROR\",\"message\":\"Authentication service error\"}`. Chỉ dùng `503 Service Unavailable` khi xác định dịch vụ xác thực hoặc database tạm thời không khả dụng. Không trả exception message, stack trace hoặc thông tin hệ thống cho client.
+
+Frontend đọc token từ `response.token` và không ghi dữ liệu xác thực vào console/log.
+
+### Chuẩn hóa authority và quyền truy cập — TV5 phê duyệt tại TV1-FINAL-02
+
+JWT mới và Spring Security dùng hai authority `ROLE_ADMIN` và `ROLE_USER`. Role database `ADMIN` ánh xạ sang `ROLE_ADMIN`. `USER` và `RESIDENT` trong dữ liệu cũ ánh xạ sang `ROLE_USER`. Role thiếu, rỗng hoặc không hỗ trợ khiến xác thực thất bại. `residentAccessRestricted` và điều kiện nghiệp vụ tiếp tục giới hạn quyền truy cập hóa đơn cũ.
+
+Với yêu cầu đến API được bảo vệ, thông tin xác thực thiếu hoặc không hợp lệ trả `401 Unauthorized`. Tài khoản đã xác thực nhưng thiếu quyền truy cập trả `403 Forbidden`. Mã lỗi riêng của `POST /api/auth/login` áp dụng theo mục Quy ước lỗi đăng nhập phía trên.
 
 ## API hiện thấy trong mã
 
@@ -112,7 +126,7 @@ Ghi theo mã tại `feature/tv3-billing` (`AdminFeeTypeController`, `AdminFeeCam
 
 **Quy ước chung cho bốn nhóm API**
 
-- **Quyền:** prefix `/api/admin/**` yêu cầu `ROLE_ADMIN` (`HomeSecurity`). Gửi `Authorization: Bearer <JWT>`. Thiếu token hoặc tài khoản không phải admin → `403` (chưa cấu hình entry point riêng). Token không hợp lệ hoặc tài khoản bị khóa → `401` từ `JwtAuthenticationFilter`.
+- **Quyền:** prefix `/api/admin/**` yêu cầu `ROLE_ADMIN` (`HomeSecurity`). Gửi `Authorization: Bearer <JWT>`. Yêu cầu chưa xác thực hoặc thông tin xác thực đã mất hiệu lực trả `401`. Tài khoản đã xác thực nhưng thiếu quyền quản trị trả `403`.
 - **Lỗi nghiệp vụ:** body là **chuỗi tiếng Việt** (`text/plain`), không phải JSON. `IllegalArgumentException` → `400`, `IllegalStateException` → `409`. Không tìm thấy bản ghi theo `{id}` hiện trả `400` (không phải `404`).
 - **Lỗi Bean Validation:** vi phạm `@NotBlank`, `@NotNull`, `@Positive`, `@NotEmpty` hoặc `@Future` → `400` với body lỗi mặc định của Spring (JSON, không có thông điệp nghiệp vụ).
 - **Lỗi định dạng (quan sát tĩnh, cần TV5 chốt):** JSON sai định dạng, enum không hợp lệ, `YearMonth` hoặc `LocalDate` sai (ví dụ `period=2026-13`, `status=FOO`) là `RuntimeException`. `GlobalExceptionHandler` chuyển các lỗi này thành `500`, kèm chuỗi `Runtime Exception occurred: …`. UI kiểm tra định dạng trước khi gửi.
