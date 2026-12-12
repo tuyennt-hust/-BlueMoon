@@ -56,8 +56,9 @@ public class UserController {
     
     
     @PostMapping("/change-password")
-    public ResponseEntity<Map<String, String>> changePassword(@RequestBody ChangePasswordRequest request) {
-        String result = userService.changePassword(request.getUserId(), request.getOldPassword(), request.getNewPassword());
+    public ResponseEntity<Map<String, String>> changePassword(@RequestBody ChangePasswordRequest request, Principal principal) {
+        String result = userService.changeOwnPassword(principal == null ? null : principal.getName(),
+                request.getUserId(), request.getOldPassword(), request.getNewPassword());
         Map<String, String> response = new HashMap<>();
 
         if ("success".equals(result)) {
@@ -113,38 +114,6 @@ public class UserController {
         response.put("qrCodeUrl", bill.getQrCodeUrl());
         response.put("paymentReferenceCode", bill.getPaymentReferenceCode());
         return response;
-    }
-
-    // Định nghĩa class DTO để nhận request body
-    public static class ChangePasswordRequest {
-        private Long userId;
-        private String oldPassword;
-        private String newPassword;
-
-        // Getters và Setters
-        public Long getUserId() {
-            return userId;
-        }
-
-        public void setUserId(Long userId) {
-            this.userId = userId;
-        }
-
-        public String getOldPassword() {
-            return oldPassword;
-        }
-
-        public void setOldPassword(String oldPassword) {
-            this.oldPassword = oldPassword;
-        }
-
-        public String getNewPassword() {
-            return newPassword;
-        }
-
-        public void setNewPassword(String newPassword) {
-            this.newPassword = newPassword;
-        }
     }
 
 

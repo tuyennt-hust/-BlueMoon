@@ -1,5 +1,15 @@
 # Ma trận truy vết yêu cầu BlueMoon
 
+## Bằng chứng FINAL-03 trên V1.0
+
+| Yêu cầu | Bằng chứng mục tiêu | Còn cần xác minh |
+|---|---|---|
+| MH-01 và AUD-06 | Hai route đổi mật khẩu xác định chủ tài khoản từ phiên, giao diện hồ sơ dùng quy ước 400/401/403. `PasswordChangeIntegrationTests`, `PasswordChange.test.jsx`, `AuthControllerTest`. | Phát thư OTP và luồng đăng ký với SMTP được duyệt. |
+| MH-02/03/04 | `HouseholdBillingIntegrationTests` trên MySQL test, gồm hộ, hóa đơn và ghi nhận thủ công. Dùng lại bằng chứng quyền FINAL-02. | Nghiệm thu nghiệp vụ và đối soát dữ liệu lịch sử. |
+| MH-05 | `PaymentHistory.test.jsx` và `ContributionStatisticsIntegrationTests` kiểm tra lịch sử theo quyền và thống kê theo kỳ/đợt. | Chủ module duyệt contract thống kê. |
+| MH-06 | `NotificationIntegrationTests` và `NotificationInbox.test.js` kiểm tra gửi, đọc, đánh dấu/xóa theo quyền và điều hướng. | Luồng trình duyệt đầu cuối. |
+| MH-08 | `PaymentIntegrationTests` và `PaymentServiceTest` dùng fixture checkout/webhook, số tiền sai, phát lại và quyền theo snapshot. Thiếu cấu hình webhook làm checkout bị từ chối trước khi tạo giao dịch. | QR và webhook từ môi trường SePay kiểm thử được duyệt. |
+
 TV5 điều phối. Phương hướng và các mã MH-01 đến MH-11 đã được TV5 duyệt từ INT-02C. Bản chi tiết dưới đây chờ nhóm rà soát. Xem [checklist học phần](COURSE_CHECKLIST.md), [Product Backlog sơ bộ](PRODUCT_BACKLOG.md) và [phân công hiện hành](TEAM_ASSIGNMENT.md).
 
 ## Phạm vi và quyết định INT-02C.1

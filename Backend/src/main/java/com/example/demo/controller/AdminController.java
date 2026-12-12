@@ -1,6 +1,7 @@
 package com.example.demo.controller;
 
 import com.example.demo.entity.User;
+import com.example.demo.entity.ChangePasswordRequest;
 import com.example.demo.service.UserService;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
@@ -39,11 +40,10 @@ public class AdminController {
     }
 
     @PostMapping("/change-password")
-    public Map<String, String> changePassword(@RequestBody Map<String, String> payload) {
-        Long userId = Long.parseLong(payload.get("userId"));
-        String oldPassword = payload.get("oldPassword");
-        String newPassword = payload.get("newPassword");
-        String result = userService.changePassword(userId, oldPassword, newPassword);
-        return Map.of("message", result);
+    public ResponseEntity<Map<String, String>> changePassword(@RequestBody ChangePasswordRequest request, Principal principal) {
+        String result = userService.changeOwnPassword(principal == null ? null : principal.getName(),
+                request.getUserId(), request.getOldPassword(), request.getNewPassword());
+        return "success".equals(result) ? ResponseEntity.ok(Map.of("message", result))
+                : ResponseEntity.badRequest().body(Map.of("error", result));
     }
 }

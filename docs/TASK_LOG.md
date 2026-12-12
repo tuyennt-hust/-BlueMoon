@@ -268,6 +268,12 @@ Worktree `target/int-07` ở detached HEAD `8461db3` sau khi fetch `origin/main`
 - **Build và diff.** `CI=false npm.cmd run build` thành công theo cấu hình workflow, có cảnh báo ESLint và source map. `git diff --check` đạt. Kiểm tra khoảng trắng của các file mới cũng đạt.
 - **Bàn giao.** [Yêu cầu truy vết](REQUIREMENTS_TRACEABILITY.md) và [Product Backlog](PRODUCT_BACKLOG.md) cập nhật cho MH-03, MH-04, MH-05, MH-06 và MH-08. Chỉ tiêu thống kê DRAFT chờ TV3/TV4/TV5 rà soát. Bản triển khai hiện nằm ở worktree riêng, chưa commit/push/merge. Không chạy migration, bật scheduler hay chỉnh dữ liệu phát triển.
 
+### 2026-12-12 — FINAL-03, TV5 — hoàn thiện luồng V1.0
+
+- Baseline `c894919b`. AUD-06 ràng buộc cả hai route đổi mật khẩu theo principal. Hồ sơ admin và cư dân dùng cùng component và client xác thực, gửi hai trường mật khẩu. Checkout SePay thiếu cấu hình đối soát trả `409` trước khi tạo giao dịch.
+- Maven mục tiêu trên MySQL test đã chạy `PasswordChangeIntegrationTests,AuthControllerTest,HouseholdBillingIntegrationTests,PaymentIntegrationTests,PaymentServiceTest,NotificationIntegrationTests,ContributionStatisticsIntegrationTests`. Jest mục tiêu chạy modal/lịch sử thanh toán, đợt phí, thống kê và inbox. Xem ma trận truy vết cho các luồng và phần còn chờ duyệt.
+- Phiên làm việc thiếu cấu hình SMTP thử và tài khoản nhận, mã ngân hàng, khóa webhook SePay. Kiểm thử chỉ dùng dữ liệu giả. Chưa xác minh dịch vụ ngoài hoặc trình duyệt đầu cuối. V2 ngoài phạm vi.
+
 ### 2026-12-12 — FINAL-02B, TV5 — cấu hình cấp quản trị viên đầu tiên
 
 - `AdminUserInitializer` thay tài khoản mặc định bằng quy trình cấp admin đầu tiên có profile và cờ bật. Tên, mật khẩu và email lấy từ môi trường. Giao dịch có khóa theo database, lưu hash BCrypt và giữ tài khoản hệ thống đã có. `UserRepository` cung cấp role đã lưu để dùng cùng quy tắc chuẩn hóa với xác thực.

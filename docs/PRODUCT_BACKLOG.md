@@ -20,6 +20,12 @@ TV5 điều phối theo [phân công hiện hành](TEAM_ASSIGNMENT.md). Phạm v
 
 ## V1 — Phần mở rộng SePay của nhóm
 
+### FINAL-03
+
+- AUD-06. Ứng viên khóa đổi mật khẩu theo danh tính đã xác thực trên cả hai route. Hai màn hồ sơ dùng client chung cho `401`, giữ phiên với `403` và hiển thị lỗi nghiệp vụ `400`.
+- PB-V1-06. Các API đọc, đánh dấu và xóa thông báo đã có trên baseline FINAL-03. Dòng `BL:NOTI-03` chưa triển khai ở bảng trên thuộc báo cáo lịch sử.
+- PB-V1-02 và PB-V1-08. OTP và SePay thực tế chờ môi trường kiểm thử được duyệt. Checkout từ chối tạo QR khi thiếu cấu hình đối soát webhook.
+
 | ID | Mô tả | Owner | Priority | Dependency | Acceptance criteria | Trạng thái | Yêu cầu liên quan |
 |---|---|---|---|---|---|---|---|
 | PB-V1-08 | Triển khai thanh toán **qua SePay thực tế**, BM-03 | TV4, phối hợp TV3, TV1, TV5 | P1 | PB-QA-04, dữ liệu hóa đơn, quyền truy cập, đối soát và cấu hình nhà cung cấp được duyệt | Cư dân chọn hóa đơn hợp lệ và nhận yêu cầu/QR thanh toán. Hệ thống xác minh webhook từ SePay, đối soát đúng hóa đơn và số tiền, cập nhật một lần và lưu lịch sử. Ca sai số tiền, tham chiếu sai hoặc sự kiện lặp được xử lý theo contract. Bằng chứng ghi rõ môi trường, gồm xác minh tích hợp thực tế trước khi ghi nhận triển khai. | OPEN · yêu cầu triển khai đã thống nhất, baseline chưa có luồng đầu cuối | MH-04, MH-05, MH-08, MH-11 |

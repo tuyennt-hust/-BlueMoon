@@ -224,11 +224,18 @@ public class UserService {
                 .orElse(false);
     }
 
-    public String changePassword(Long userId, String oldPassword, String newPassword) {
-        User user = userRepository.findById(userId).orElse(null);
-
-        if (user == null) {
-            return "error_user_not_found";
+    public String changeOwnPassword(String username, Long requestedUserId, String oldPassword, String newPassword) {
+        if (username == null) {
+            throw new org.springframework.security.authentication.AuthenticationCredentialsNotFoundException("Authentication required");
+        }
+        User user = userRepository.findByName(username);
+        if (user == null || !user.isActivation()
+                || (requestedUserId != null && !requestedUserId.equals(user.getId()))) {
+            throw new org.springframework.security.access.AccessDeniedException("Access denied");
+        }
+        if (oldPassword == null || oldPassword.isBlank() || newPassword == null || newPassword.isBlank()
+                || newPassword.getBytes(java.nio.charset.StandardCharsets.UTF_8).length > 72) {
+            return "error_invalid_password";
         }
 
         if (!passwordEncoder.matches(oldPassword, user.getPassword())) {

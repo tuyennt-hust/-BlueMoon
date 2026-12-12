@@ -2,6 +2,7 @@ package com.example.demo.controller;
 
 import com.example.demo.dto.PaymentTransactionResponse;
 import com.example.demo.entity.PaymentTransaction;
+import com.example.demo.exception.PaymentConfigurationException;
 import com.example.demo.service.PaymentService;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
@@ -66,8 +67,8 @@ public class PaymentController {
         return authentication.getAuthorities().stream().anyMatch(a -> "ROLE_ADMIN".equals(a.getAuthority()));
     }
 
-    @ExceptionHandler(UnsupportedOperationException.class)
-    public ResponseEntity<Map<String, String>> ownershipModelNotReady(UnsupportedOperationException exception) {
+    @ExceptionHandler({UnsupportedOperationException.class, PaymentConfigurationException.class})
+    public ResponseEntity<Map<String, String>> paymentConflict(RuntimeException exception) {
         return ResponseEntity.status(409).body(Map.of("error", exception.getMessage()));
     }
 }
