@@ -569,9 +569,6 @@ import {
         setOriginalData(tableData);
         setData(tableData);
         setIsLoading(false);
-      } else {
-        console.warn('tableData is not an array, skipping update');
-        setIsLoading(false);
       }
     }, [tableData]);
   
@@ -621,9 +618,8 @@ import {
         flexDirection="column"
         w="100%"
         px="0px"
-        overflowX={{ sm: 'scroll', lg: 'hidden' }}
       >
-        <Flex px="25px" mb="8px" justifyContent="space-between" align="center">
+        <Flex px={{ base: 4, md: 6 }} mb="8px" justifyContent="space-between" align="center">
           <Flex align="center">
             <Text
               color={textColor}
@@ -632,11 +628,11 @@ import {
               lineHeight="100%"
               mr="12px"
             >
-              Bill Table
+              Danh sách hóa đơn
             </Text>
           </Flex>
         </Flex>
-        <Flex px="25px" mb="8px" justifyContent="space-between" align="center">
+        <Flex px={{ base: 4, md: 6 }} mb="8px" gap={3} wrap="wrap" justifyContent="space-between" align="center">
           <Flex align="center" gap="8px" flexWrap="wrap">
             <Button
               leftIcon={<FiPlus />}
@@ -663,7 +659,7 @@ import {
                 });
               }}
             >
-              New Bill
+              Tạo hóa đơn
             </Button>
             <Button
               leftIcon={isAllSelected ? <FiXSquare /> : <FiCheckSquare />}
@@ -676,15 +672,16 @@ import {
               py="5px"
               onClick={handleToggleSelectAll}
             >
-              {isAllSelected ? 'Deselect All' : 'Select All'}
+              {isAllSelected ? 'Bỏ chọn tất cả' : 'Chọn tất cả'}
             </Button>
           </Flex>
           <Box w={{ base: '100%', md: '300px' }}>
             <Input
-              placeholder="Search by bill name..."
+              aria-label="Tìm trong danh sách hóa đơn"
+              placeholder="Tìm theo nội dung hóa đơn"
               onChange={(e) => debouncedSetSearchTerm(e.target.value)}
               size="md"
-              bg="whiteAlpha.800"
+              bg="surface"
               borderRadius="8px"
               _placeholder={{ color: 'gray.500' }}
             />
@@ -693,7 +690,7 @@ import {
   
         {isVisible && (
           <>
-            {isLoading || !tableData || tableData.length === 0 ? (
+            {isLoading ? (
               <Flex
                 justify="center"
                 align="center"
@@ -710,12 +707,17 @@ import {
                   size="xl"
                 />
                 <Text color={textColor} fontSize="md">
-                  Loading bill data...
+                  Đang tải danh sách hóa đơn…
                 </Text>
               </Flex>
+            ) : !totalPages ? (
+              <Text role="status" px={6} py={8} color="mutedInk">
+                {searchTerm ? 'Không tìm thấy hóa đơn phù hợp.' : 'Chưa có hóa đơn để hiển thị.'}
+              </Text>
             ) : (
               <>
-                <Table variant="simple" color="gray.500" mb="24px" mt="12px">
+                <Box overflowX="auto" role="region" tabIndex={0} aria-label="Bảng hóa đơn quản trị">
+                <Table variant="simple" size="sm" color="mutedInk" mb={3} mt={2}>
                   <Thead>
                     {table.getHeaderGroups().map((headerGroup) => (
                       <Tr key={headerGroup.id}>
@@ -725,7 +727,7 @@ import {
                             pe="10px"
                             borderColor={borderColor}
                             cursor="pointer"
-                            onClick={header.column.getToggleSortingHandler()}
+                            aria-sort={header.column.getIsSorted() === "asc" ? "ascending" : header.column.getIsSorted() === "desc" ? "descending" : undefined}
                           >
                             <Flex
                               justifyContent="space-between"
@@ -733,7 +735,14 @@ import {
                               fontSize={{ sm: '10px', lg: '12px' }}
                               color="gray.400"
                             >
+                            {header.column.getCanSort() ? (
+                              <Button variant="unstyled" onClick={header.column.getToggleSortingHandler()}>
                               {flexRender(
+                                header.column.columnDef.header,
+                                header.getContext(),
+                              )}
+                              </Button>
+                            ) : flexRender(
                                 header.column.columnDef.header,
                                 header.getContext(),
                               )}
@@ -763,7 +772,8 @@ import {
                     ))}
                   </Tbody>
                 </Table>
-                <Flex justifyContent="center" mt={4} mb={4}>
+                </Box>
+                <Flex justifyContent="center" mt={4} mb={4} wrap="wrap" gap={1}>
                   <Button
                     onClick={() => setCurrentPage((prev) => Math.max(prev - 1, 1))}
                     isDisabled={currentPage === 1}
@@ -771,7 +781,7 @@ import {
                     variant="outline"
                     size="sm"
                   >
-                    Previous
+                    Trang trước
                   </Button>
                   {pageNumbers.map((page) => (
                     <Button
@@ -793,7 +803,7 @@ import {
                     variant="outline"
                     size="sm"
                   >
-                    Next
+                    Trang sau
                   </Button>
                 </Flex>
               </>

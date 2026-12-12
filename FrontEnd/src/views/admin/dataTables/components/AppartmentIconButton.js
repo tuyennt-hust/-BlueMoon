@@ -54,14 +54,14 @@ const ActionsCell = ({ row, setData, toast, handleEdit, handleView, handleManage
   return (
     <Flex>
       <IconButton
-        aria-label="View User"
+        aria-label="Xem cư dân"
         icon={<Icon as={MdVisibility} w="24px" h="24px" color="black.600" />}
         size="sm"
         variant="ghost"
         onClick={() => handleView(row.id)}
       />
       <IconButton
-        aria-label="Manage households"
+        aria-label="Quản lý hộ gia đình"
         title="Quản lý hộ gia đình và lịch sử cư trú"
         icon={<Icon as={MdHomeWork} w="22px" h="22px" color="teal.600" />}
         size="sm"
@@ -69,7 +69,7 @@ const ActionsCell = ({ row, setData, toast, handleEdit, handleView, handleManage
         onClick={() => handleManageHouseholds(row)}
       />
       <IconButton
-        aria-label="Edit User"
+        aria-label="Sửa căn hộ"
         icon={<Icon as={MdEdit} w="24px" h="24px" color="blue.500" />}
         size="sm"
         variant="ghost"

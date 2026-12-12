@@ -24,10 +24,10 @@ test.each([
 ])('submits passwords without a target ID and displays the API error %j', async (response, message) => {
   api.post.mockRejectedValue({ response });
   const { baseElement } = render(<ChakraProvider><Profile /></ChakraProvider>);
-  fireEvent.click(screen.getByRole('button', { name: 'Change password' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Đổi mật khẩu' }));
   fireEvent.change(baseElement.querySelector('[name="oldPassword"]'), { target: { value: 'old-fixture' } });
   fireEvent.change(baseElement.querySelector('[name="newPassword"]'), { target: { value: 'new-fixture' } });
-  fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Lưu' }));
 
   expect(await screen.findByText(message)).toBeInTheDocument();
   expect(api.post).toHaveBeenCalledWith('/user/change-password', {

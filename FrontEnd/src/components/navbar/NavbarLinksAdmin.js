@@ -4,8 +4,6 @@ import {
   Button,
   Flex,
   Icon,
-  Image,
-  Link,
   Menu,
   MenuButton,
   MenuItem,
@@ -17,16 +15,14 @@ import {
 import { FaTrash } from 'react-icons/fa';
 import { CgSpinner } from 'react-icons/cg';
 // Custom Components
-import { SearchBar } from 'components/navbar/searchBar/SearchBar';
 import { SidebarResponsive } from 'components/sidebar/Sidebar';
 import PropTypes from 'prop-types';
 // Assets
-import navImage from 'assets/img/layout/Navbar.png';
-import { MdNotificationsNone, MdInfoOutline } from 'react-icons/md';
+import { MdNotificationsNone, MdPersonOutline } from 'react-icons/md';
 import { IoMdMoon, IoMdSunny } from 'react-icons/io';
-import { matchPath, useNavigate } from 'react-router-dom';
+import { matchPath, useLocation, useNavigate } from 'react-router-dom';
 import { useToast } from '@chakra-ui/react';
-import routes from 'routes';
+import routes, { adminRoutes, userRoutes } from 'routes';
 import useNotificationInbox from 'services/useNotificationInbox';
 
 const NOTIFICATION_POLL_INTERVAL = 180000;
@@ -50,6 +46,7 @@ export default function HeaderLinks(props) {
   const { secondary } = props;
   const { colorMode, toggleColorMode } = useColorMode();
   const navigate = useNavigate();
+  const { pathname } = useLocation();
   const toast = useToast();
 
   // Chakra Color Mode
@@ -57,13 +54,10 @@ export default function HeaderLinks(props) {
   let menuBg = useColorModeValue('white', 'navy.800');
   const textColor = useColorModeValue('secondaryGray.900', 'white');
   const textColorBrand = useColorModeValue('brand.700', 'brand.400');
-  const borderColor = useColorModeValue('#E6ECFA', 'rgba(135, 140, 189, 0.3)');
-  const ethBg = useColorModeValue('secondaryGray.300', 'navy.900');
   const shadow = useColorModeValue(
     '14px 17px 40px 4px rgba(112, 144, 176, 0.18)',
     '14px 17px 40px 4px rgba(112, 144, 176, 0.06)',
   );
-  const borderButton = useColorModeValue('secondaryGray.500', 'whiteAlpha.200');
 
   const { inbox: notifications, loading, pending, error, mutate, syncToken } = useNotificationInbox({
     pollInterval: NOTIFICATION_POLL_INTERVAL,
@@ -130,20 +124,20 @@ export default function HeaderLinks(props) {
   const renderDeleteIcon = (notification) => {
     const deleting = pending?.action === 'delete' && pending.id === notification.id;
     return (
-      <Icon
-        aria-label="Delete notification"
-        as={deleting ? CgSpinner : FaTrash}
-        color="gray.500"
-        w="16px"
-        h="16px"
-        position="absolute"
-        right="14px"
-        top="50%"
-        transform="translateY(-50%)"
-        cursor={pending ? 'not-allowed' : 'pointer'}
+      <MenuItem
+        aria-label="Xóa thông báo"
+        flexShrink={0}
+        width="touchTarget"
+        minH="touchTarget"
+        justifyContent="center"
+        bg="transparent"
+        closeOnSelect={false}
+        isDisabled={Boolean(pending)}
         onClick={(event) => handleDeleteNotification(notification.id, event)}
-        animation={deleting ? 'spin 1s linear infinite' : undefined}
-      />
+      >
+        <Icon as={deleting ? CgSpinner : FaTrash} color="mutedInk" w={4} h={4}
+          animation={deleting ? 'spin 1s linear infinite' : undefined} />
+      </MenuItem>
     );
   };
 
@@ -167,44 +161,26 @@ export default function HeaderLinks(props) {
   };
   return (
     <Flex
-      w={{ sm: '100%', md: 'auto' }}
+      w="fit-content"
+      maxW="100%"
       alignItems="center"
       flexDirection="row"
       bg={menuBg}
       flexWrap={secondary ? { base: 'wrap', md: 'nowrap' } : 'unset'}
-      p="10px"
-      borderRadius="30px"
-      boxShadow={shadow}
+      p="4px"
+      borderRadius="panel"
+      borderWidth="1px"
+      borderColor="hairline"
     >
-      <SearchBar
-        mb={() => {
-          if (secondary) {
-            return { base: '10px', md: 'unset' };
-          }
-          return 'unset';
-        }}
-        me="10px"
-        borderRadius="30px"
-      />
-      <Flex
-        bg={ethBg}
-        display={secondary ? 'flex' : 'none'}
-        borderRadius="30px"
-        ms="auto"
-        p="6px"
-        align="center"
-        me="6px"
-      ></Flex>
-      <SidebarResponsive routes={routes} />
+      <SidebarResponsive routes={pathname.startsWith('/admin') ? adminRoutes : userRoutes} />
       <Menu>
-        <MenuButton p="0px" position="relative" aria-label="Notifications" onClick={syncToken}>
+        <MenuButton minW="touchTarget" minH="touchTarget" p={0} position="relative" aria-label="Thông báo" onClick={syncToken}>
           <Icon
             mt="6px"
             as={MdNotificationsNone}
             color={navbarIcon}
             w="18px"
             h="18px"
-            me="10px"
           />
           {notifications.unreadCount > 0 && (
             <Flex
@@ -233,48 +209,47 @@ export default function HeaderLinks(props) {
           mt="22px"
           me={{ base: '30px', md: 'unset' }}
           minW={{ base: 'unset', md: '400px', xl: '450px' }}
-          maxW={{ base: '360px', md: 'unset' }}
+          maxW={{ base: 'calc(100vw - 32px)', md: 'unset' }}
         >
           <Flex w="100%" mb="20px" justify="space-between" align="center">
             <Text fontSize="md" fontWeight="600" color={textColor}>
-              Notifications
+              Thông báo
             </Text>
             {notifications.unreadCount > 0 && (
-              <Flex as="button" type="button" align="center" onClick={handleMarkAllRead}
-                disabled={Boolean(pending)} cursor={pending ? 'not-allowed' : 'pointer'}>
+              <MenuItem w="auto" px={2} minH="touchTarget" onClick={handleMarkAllRead}
+                closeOnSelect={false} isDisabled={Boolean(pending)} disabled={Boolean(pending)}>
                 <Text
                   fontSize="sm"
                   fontWeight="500"
                   color={textColorBrand}
                   mr="8px"
                 >
-                  Mark all read
+                  Đánh dấu tất cả đã đọc
                 </Text>
                 {pending?.action === 'markAll' && (
                   <Icon as={CgSpinner} color="gray.500" w="16px" h="16px" animation="spin 1s linear infinite" />
                 )}
-              </Flex>
+              </MenuItem>
             )}
           </Flex>
           <Flex flexDirection="column" maxH="300px" overflowY="auto">
-            {loading && <Text fontSize="sm" color="gray.500" role="status">Loading notifications…</Text>}
+            {loading && <Text fontSize="sm" color="mutedInk" role="status">Đang tải thông báo…</Text>}
             {error && <Text fontSize="sm" color="gray.500" role="alert">{error}</Text>}
             {!loading && !error && notifications.unreadNotifications.length === 0 &&
               notifications.readNotifications.length === 0 && (
                 <Text fontSize="sm" color="gray.500">
-                  No notifications
+                  Chưa có thông báo
                 </Text>
               )}
             {notifications.unreadNotifications.map((notification) => (
+              <Flex key={notification.id} align="center" mb="5px" bg="canvas" borderRadius="control">
               <MenuItem
-                key={notification.id}
                 _hover={{ bg: 'gray.50' }}
                 _focus={{ bg: 'gray.50' }}
                 px="14px"
                 py="8px"
                 borderRadius="8px"
-                mb="5px"
-                bg="gray.100"
+                bg="transparent"
                 position="relative"
                 onClick={(e) => handleNotificationClick(notification, e)}
               >
@@ -283,21 +258,21 @@ export default function HeaderLinks(props) {
                     {notification.message}
                   </Text>
                   <Text fontSize="xs" color="gray.500">
-                    {new Date(notification.createdAt).toLocaleString()}
+                    {new Date(notification.createdAt).toLocaleString('vi-VN')}
                   </Text>
                 </Flex>
-                {renderDeleteIcon(notification)}
               </MenuItem>
+              {renderDeleteIcon(notification)}
+              </Flex>
             ))}
             {notifications.readNotifications.map((notification) => (
+              <Flex key={notification.id} align="center" mb="5px">
               <MenuItem
-                key={notification.id}
                 _hover={{ bg: 'gray.50' }}
                 _focus={{ bg: 'gray.50' }}
                 px="14px"
                 py="8px"
                 borderRadius="8px"
-                mb="5px"
                 position="relative"
                 onClick={(e) => handleNotificationClick(notification, e)}
               >
@@ -306,74 +281,13 @@ export default function HeaderLinks(props) {
                     {notification.message}
                   </Text>
                   <Text fontSize="xs" color="gray.400">
-                    {new Date(notification.createdAt).toLocaleString()}
+                    {new Date(notification.createdAt).toLocaleString('vi-VN')}
                   </Text>
                 </Flex>
-                {renderDeleteIcon(notification)}
               </MenuItem>
+              {renderDeleteIcon(notification)}
+              </Flex>
             ))}
-          </Flex>
-        </MenuList>
-      </Menu>
-
-      <Menu>
-        <MenuButton p="0px">
-          <Icon
-            mt="6px"
-            as={MdInfoOutline}
-            color={navbarIcon}
-            w="18px"
-            h="18px"
-            me="10px"
-          />
-        </MenuButton>
-        <MenuList
-          boxShadow={shadow}
-          p="20px"
-          me={{ base: '30px', md: 'unset' }}
-          borderRadius="20px"
-          bg={menuBg}
-          border="none"
-          mt="22px"
-          minW={{ base: 'unset' }}
-          maxW={{ base: '360px', md: 'unset' }}
-        >
-          <Image src={navImage} borderRadius="16px" mb="28px" />
-          <Flex flexDirection="column">
-            <Link w="100%" href="https://horizon-ui.com/pro">
-              <Button w="100%" h="44px" mb="10px" variant="brand">
-                Buy Horizon UI PRO
-              </Button>
-            </Link>
-            <Link
-              w="100%"
-              href="https://horizon-ui.com/documentation/docs/introduction"
-            >
-              <Button
-                w="100%"
-                h="44px"
-                mb="10px"
-                border="1px solid"
-                bg="transparent"
-                borderColor={borderButton}
-              >
-                See Documentation
-              </Button>
-            </Link>
-            <Link
-              w="100%"
-              href="https://github.com/horizon-ui/horizon-ui-chakra-ts"
-            >
-              <Button
-                w="100%"
-                h="44px"
-                variant="no-hover"
-                color={textColor}
-                bg="transparent"
-              >
-                Try Horizon Free
-              </Button>
-            </Link>
           </Flex>
         </MenuList>
       </Menu>
@@ -382,14 +296,12 @@ export default function HeaderLinks(props) {
         variant="no-hover"
         bg="transparent"
         p="0px"
-        minW="unset"
-        minH="unset"
-        h="18px"
-        w="max-content"
+        minW="touchTarget"
+        h="touchTarget"
+        aria-label={colorMode === 'light' ? 'Bật giao diện tối' : 'Bật giao diện sáng'}
         onClick={toggleColorMode}
       >
         <Icon
-          me="10px"
           h="18px"
           w="18px"
           color={navbarIcon}
@@ -397,12 +309,12 @@ export default function HeaderLinks(props) {
         />
       </Button>
       <Menu>
-        <MenuButton p="0px">
+        <MenuButton p={0} minW="touchTarget" minH="touchTarget" aria-label="Tài khoản">
           <Avatar
             _hover={{ cursor: 'pointer' }}
             color="white"
-            name="Adela Parkson"
-            bg="#11047A"
+            icon={<Icon as={MdPersonOutline} />}
+            bg="brand.700"
             size="sm"
             w="40px"
             h="40px"
@@ -416,47 +328,14 @@ export default function HeaderLinks(props) {
           bg={menuBg}
           border="none"
         >
-          <Flex w="100%" mb="0px">
-            <Text
-              ps="20px"
-              pt="16px"
-              pb="10px"
-              w="100%"
-              borderBottom="1px solid"
-              borderColor={borderColor}
-              fontSize="sm"
-              fontWeight="700"
-              color={textColor}
-            >
-              👋 Hey, my friend!
-            </Text>
-          </Flex>
-          <Flex flexDirection="column" p="10px">
+          <Flex flexDirection="column" p="2">
             <MenuItem
-              _hover={{ bg: 'none' }}
-              _focus={{ bg: 'none' }}
-              borderRadius="8px"
-              px="14px"
-            >
-              <Text fontSize="sm">Profile Settings</Text>
-            </MenuItem>
-            <MenuItem
-              _hover={{ bg: 'none' }}
-              _focus={{ bg: 'none' }}
-              borderRadius="8px"
-              px="14px"
-            >
-              <Text fontSize="sm">Newsletter Settings</Text>
-            </MenuItem>
-            <MenuItem
-              _hover={{ bg: 'none' }}
-              _focus={{ bg: 'none' }}
               color="red.400"
               borderRadius="8px"
               px="14px"
               onClick={handleLogout}
             >
-              <Text fontSize="sm">Log out</Text>
+              <Text fontSize="sm">Đăng xuất</Text>
             </MenuItem>
           </Flex>
         </MenuList>

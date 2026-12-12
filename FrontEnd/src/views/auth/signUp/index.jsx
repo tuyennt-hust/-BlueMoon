@@ -194,7 +194,7 @@ function SignUp() {
       >
         <Box me="auto">
           <Heading color={textColor} fontSize="36px" mb="10px">
-            Sign Up
+            Đăng ký
           </Heading>
           <Text
             mb="36px"
@@ -228,7 +228,7 @@ function SignUp() {
                   color={textColor}
                   mb="8px"
                 >
-                  Username<Text color={brandStars}>*</Text>
+                  Tên đăng nhập<Text color={brandStars}>*</Text>
                 </FormLabel>
                 <Input
                   isRequired={true}
@@ -236,7 +236,7 @@ function SignUp() {
                   fontSize="sm"
                   ms={{ base: '0px', md: '0px' }}
                   type="email"
-                  placeholder="username"
+                  aria-label="Tên đăng nhập" autoComplete="username" placeholder="Tên đăng nhập"
                   mb="24px"
                   fontWeight="500"
                   size="lg"
@@ -250,13 +250,13 @@ function SignUp() {
                   color={textColor}
                   display="flex"
                 >
-                  Password<Text color={brandStars}>*</Text>
+                  Mật khẩu<Text color={brandStars}>*</Text>
                 </FormLabel>
                 <InputGroup size="md">
                   <Input
                     isRequired={true}
                     fontSize="sm"
-                    placeholder="Min. 8 characters"
+                    aria-label="Mật khẩu" autoComplete="new-password" placeholder="Tối thiểu 8 ký tự"
                     mb="24px"
                     size="lg"
                     type={show ? 'text' : 'password'}
@@ -269,12 +269,8 @@ function SignUp() {
                     alignItems="center"
                     mt="4px"
                   >
-                    <Icon
-                      color={textColorSecondary}
-                      _hover={{ cursor: 'pointer' }}
-                      as={show ? RiEyeCloseLine : MdOutlineRemoveRedEye}
-                      onClick={handleClick}
-                    />
+                    <Button type="button" variant="ghost" minW="touchTarget" h="touchTarget" onClick={handleClick}
+                      aria-label="Hiện hoặc ẩn nội dung"><Icon as={show ? RiEyeCloseLine : MdOutlineRemoveRedEye} /></Button>
                   </InputRightElement>
                 </InputGroup>
                 <FormLabel
@@ -293,7 +289,7 @@ function SignUp() {
                   fontSize="sm"
                   ms={{ base: '0px', md: '0px' }}
                   type="email"
-                  placeholder="nguyenvana@gmail.com"
+                  aria-label="Email" autoComplete="email" placeholder="ten@example.com"
                   mb="24px"
                   fontWeight="500"
                   size="lg"
@@ -355,7 +351,7 @@ function SignUp() {
                   mb="24px"
                   onClick={handleSignUp}
                 >
-                  Sign Up
+                  Đăng ký
                 </Button>
               </FormControl>
             </Box>
@@ -378,7 +374,7 @@ function SignUp() {
                   fontSize="sm"
                   ms={{ base: '0px', md: '0px' }}
                   type="fullName"
-                  placeholder="Nguyen Van A"
+                  aria-label="Họ và tên" placeholder="Nguyễn Văn A"
                   mb="24px"
                   fontWeight="500"
                   size="lg"
@@ -424,7 +420,7 @@ function SignUp() {
                   variant="auth"
                   fontSize="sm"
                   ms={{ base: '0px', md: '0px' }}
-                  placeholder="Select Gender"
+                  aria-label="Giới tính" placeholder="Chọn giới tính"
                   mb="24px"
                   fontWeight="500"
                   size="lg"

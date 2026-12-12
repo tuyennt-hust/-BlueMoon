@@ -54,7 +54,7 @@ export const columnsDataDevelopment = [
       accessor: "dateCreated",
     },
     {
-      Header: "STATUS",
+      Header: "Trạng thái",
       accessor: "activation"
     },
   ];
@@ -81,7 +81,7 @@ export const columnsDataDevelopment = [
       accessor: "type",
     },
     {
-      Header: "STATUS",
+      Header: "Trạng thái",
       accessor: "status"
     },
   ];
@@ -123,27 +123,27 @@ export const columnsDataDevelopment = [
       accessor: "apartmentNumber",
     },
     {
-      Header: "BILL TYPE",
+      Header: "Loại hóa đơn",
       accessor: "billType",
     },
     {
-      Header : "Amount (VND)",
+      Header : "Số tiền",
       accessor: "amount",
     },
     {
-      Header : "DUE DATE",
+      Header : "Hạn thanh toán",
       accessor: "dueDate",
     },
     {
-      Header : "DESCRIPTION",
+      Header : "Nội dung",
       accessor: "description",
     },
     {
-      Header : "STATUS",
+      Header : "Trạng thái",
       accessor: "status",
     },
     {
-      Header : "CREATED AT",
+      Header : "Ngày lập",
       accessor: "createdAt",
     },
   ];
@@ -154,7 +154,7 @@ export const columnsDataDevelopment = [
       accessor: "name",
     },
     {
-      Header: "STATUS",
+      Header: "Trạng thái",
       accessor: "status",
     },
     {

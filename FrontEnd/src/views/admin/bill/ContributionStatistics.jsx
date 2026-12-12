@@ -56,7 +56,7 @@ export default function ContributionStatistics() {
   };
 
   return (
-    <Box>
+    <Box bg="surface" borderWidth="1px" borderColor="hairline" borderRadius="panel" p={{ base: 4, md: 6 }}>
       <Heading size="md" mb="3">Thống kê khoản thu</Heading>
       <Flex as="form" onSubmit={search} gap="3" wrap="wrap" align="end" mb="4">
         <FormControl isRequired isDisabled={loading} w={{ base: "100%", sm: "auto" }}>
@@ -87,7 +87,7 @@ export default function ContributionStatistics() {
           <Text fontSize="sm" mb="3">
             Số hộ dựa trên hóa đơn còn hiệu lực. Số tiền đã thu dựa trên giao dịch tất toán của các hóa đơn thuộc kỳ đã chọn.
           </Text>
-          <Box overflowX="auto">
+          <Box overflowX="auto" tabIndex={0} role="region" aria-label="Bảng kết quả thống kê">
             <Table size="sm" aria-label="Kết quả thống kê khoản thu">
               <Thead>
                 <Tr>

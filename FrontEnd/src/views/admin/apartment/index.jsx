@@ -1,4 +1,4 @@
-import { Box, SimpleGrid, Button, useDisclosure } from "@chakra-ui/react";
+import { Alert, AlertIcon, Box, SimpleGrid, useDisclosure } from "@chakra-ui/react";
 import ApartmentTable from "./ApartmentTable";
 import ApartmentFilterModal from "./FilterModal"; // Import modal filter
 import { useEffect, useState, useCallback, useRef } from "react";
@@ -8,7 +8,8 @@ import { columnsAppartmentDataColumns } from "./ColumnsData";
 const API_BASE_URL = process.env.REACT_APP_API_BASE_URL;
 
 export default function Settings() {
-  const [tableComplaintData, setTableComplaintData] = useState([]);
+  const [tableComplaintData, setTableComplaintData] = useState(null);
+  const [loadError, setLoadError] = useState(false);
   const pollingIntervalRef = useRef(null);
   const { isOpen: isFilterOpen, onOpen: onFilterOpen, onClose: onFilterClose } = useDisclosure();
 
@@ -16,7 +17,7 @@ export default function Settings() {
     try {
       const token = localStorage.getItem("token");
       if (!token) {
-        console.error("Token not found");
+        setLoadError(true);
         return;
       }
 
@@ -25,11 +26,12 @@ export default function Settings() {
           Authorization: `Bearer ${token}`,
         },
       });
-      console.log("response = ", response)
-
-      setTableComplaintData(response.data.data || response.data);
+      const apartments = response.data.data ?? response.data;
+      if (!Array.isArray(apartments)) throw new Error("Invalid apartment list");
+      setTableComplaintData(apartments);
+      setLoadError(false);
     } catch (error) {
-      console.error("Error fetching apartments:", error);
+      setLoadError(true);
     }
   }, []);
 
@@ -56,11 +58,12 @@ export default function Settings() {
         columns={{ sm: 1, md: 1 }}
         spacing={{ base: "20px", xl: "20px" }}
       >
-        <ApartmentTable
+        {loadError && <Alert status="error"><AlertIcon />Không tải được danh sách căn hộ.</Alert>}
+        {(!loadError || tableComplaintData !== null) && <ApartmentTable
           columnsConfig={columnsAppartmentDataColumns}
           tableData={tableComplaintData}
           refreshData={fetchComplaintData}
-        />
+        />}
       </SimpleGrid>
       <ApartmentFilterModal
         isOpen={isFilterOpen}

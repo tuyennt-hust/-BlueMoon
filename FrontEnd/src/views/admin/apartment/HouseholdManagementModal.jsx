@@ -282,7 +282,7 @@ function HouseholdSession({ onClose, apartment }) {
   return (
     <Modal isOpen onClose={onClose} size="6xl" scrollBehavior="inside">
       <ModalOverlay />
-      <ModalContent>
+      <ModalContent mx={{ base: 3, md: 0 }}>
         <ModalHeader>Hộ gia đình — căn {apartment?.apartmentNumber || apartment?.id}</ModalHeader>
         <ModalCloseButton />
         <ModalBody>
@@ -318,7 +318,7 @@ function HouseholdSession({ onClose, apartment }) {
                 <FormControl id="create-start-date" isRequired><FormLabel htmlFor="create-start-date-input">Ngày bắt đầu</FormLabel><Input id="create-start-date-input" type="date" value={createForm.startDate} onChange={(e) => setCreateForm({ ...createForm, startDate: e.target.value, previousMembershipId: '' })} /></FormControl>
                 <FormControl id="create-residence-type" isRequired><FormLabel htmlFor="create-residence-type-select">Loại cư trú</FormLabel><Select id="create-residence-type-select" value={createForm.residenceType} onChange={(e) => setCreateForm({ ...createForm, residenceType: e.target.value })}><option value="THUONGTRU">Thường trú</option><option value="TAMTRU">Tạm trú</option></Select></FormControl>
                 <FormControl id="create-occupancy-type" isRequired><FormLabel htmlFor="create-occupancy-type-select">Hình thức ở</FormLabel><Select id="create-occupancy-type-select" value={createForm.occupancyType} onChange={(e) => setCreateForm({ ...createForm, occupancyType: e.target.value })}><option value="OWNER_OCCUPIED">Chủ sở hữu ở</option><option value="RENTAL">Thuê</option></Select></FormControl>
-                <Button type="submit" colorScheme="blue" isLoading={saving} isDisabled={!canSubmitMembership(createHistory, createForm.previousMembershipId)}>Tạo hộ</Button>
+                <Button type="submit" flexShrink={0} colorScheme="blue" isLoading={saving} isDisabled={!canSubmitMembership(createHistory, createForm.previousMembershipId)}>Tạo hộ</Button>
               </Stack>
               <PreviousMembershipSelect id="create-previous-membership-input" history={createHistory} value={createForm.previousMembershipId} onChange={(value) => setCreateForm({ ...createForm, previousMembershipId: value })} />
             </Box>}

@@ -35,11 +35,13 @@ function PaymentPage({ requestedBillId }) {
   const targetBillId = isValidBillId ? requestedBillId : null;
   const [apartmentNumber, setApartmentNumber] = useState("");
   const [tableBillData, setTableBillData] = useState([]);
+  const [billsLoading, setBillsLoading] = useState(true);
   const [error, setError] = useState("");
-  const [billNotice, setBillNotice] = useState("");
+  const [billNotice, setBillNotice] = useState(null);
   const [accessMode, setAccessMode] = useState("loading");
   const [transactions, setTransactions] = useState([]);
   const [historyError, setHistoryError] = useState("");
+  const [historyLoading, setHistoryLoading] = useState(true);
   const [historyPage, setHistoryPage] = useState(0);
   const [historyPages, setHistoryPages] = useState(0);
   const [historyFrom, setHistoryFrom] = useState("");
@@ -51,10 +53,13 @@ function PaymentPage({ requestedBillId }) {
     const token = localStorage.getItem("token");
     const headers = { Authorization: `Bearer ${token}` };
 
+    const warnAboutBill = (message) => setBillNotice({ status: "warning", message });
     setError("");
-    setBillNotice("");
+    setBillNotice(null);
+    setBillsLoading(true);
     if (requestedBillId !== null && !isValidBillId) {
-      setBillNotice("Liên kết hóa đơn không hợp lệ.");
+      warnAboutBill("Liên kết hóa đơn không hợp lệ.");
+      setBillsLoading(false);
       return;
     }
 
@@ -100,18 +105,18 @@ function PaymentPage({ requestedBillId }) {
 
       if (!matchingBill) {
         setTableBillData([]);
-        setBillNotice(loadFailed ? "Không tải được hóa đơn. Vui lòng thử lại."
+        warnAboutBill(loadFailed ? "Không tải được hóa đơn. Vui lòng thử lại."
           : "Không tìm thấy hóa đơn này hoặc bạn không có quyền truy cập.");
         return;
       }
 
       setTableBillData([matchingBill]);
       if (matchingBill.status === "PAID") {
-        setBillNotice("Hóa đơn này đã được thanh toán.");
+        setBillNotice({ status: "info", message: "Hóa đơn này đã được thanh toán." });
       } else if (matchingBill.status === "CANCELLED") {
-        setBillNotice("Hóa đơn này đã bị hủy và không thể thanh toán.");
+        warnAboutBill("Hóa đơn này đã bị hủy và không thể thanh toán.");
       } else {
-        setBillNotice("");
+        setBillNotice(null);
       }
     } catch (error) {
       if (signal.aborted) return;
@@ -129,11 +134,11 @@ function PaymentPage({ requestedBillId }) {
             const matchingBill = legacyBills.find((bill) => String(bill.id) === targetBillId);
             if (!matchingBill) {
               setTableBillData([]);
-              setBillNotice("Không tìm thấy hóa đơn này hoặc bạn không có quyền truy cập.");
+              warnAboutBill("Không tìm thấy hóa đơn này hoặc bạn không có quyền truy cập.");
               return;
             }
             setTableBillData([matchingBill]);
-            setBillNotice("");
+            setBillNotice(null);
           } else {
             setTableBillData(legacyBills);
           }
@@ -141,7 +146,7 @@ function PaymentPage({ requestedBillId }) {
         } catch (legacyError) {
           if (signal.aborted) return;
           setAccessMode("unavailable");
-          setBillNotice(legacyError.response?.status === 401
+          warnAboutBill(legacyError.response?.status === 401
             ? "Phiên đăng nhập không còn quyền xem hóa đơn này."
             : "Bạn không có quyền truy cập hóa đơn này.");
         }
@@ -150,28 +155,36 @@ function PaymentPage({ requestedBillId }) {
 
       setAccessMode("unavailable");
       if (targetBillId) {
-        setBillNotice(error.response?.status === 404
+        warnAboutBill(error.response?.status === 404
           ? "Không tìm thấy hóa đơn này."
           : error.response?.status === 401
             ? "Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại."
             : "Không tải được hóa đơn hoặc bạn không có quyền truy cập.");
       } else {
-        setError("Failed to load apartments. Please try again.");
+        setError("Không tải được danh sách hóa đơn. Vui lòng thử lại.");
       }
+    } finally {
+      if (!signal.aborted) setBillsLoading(false);
     }
   }, [isValidBillId, requestedBillId, targetBillId]);
 
   const fetchHistory = useCallback(async (signal) => {
     if (accessMode !== "resident") return;
     if (Boolean(historyFrom) !== Boolean(historyTo)) {
+      setHistoryLoading(false);
+      setHistoryPages(0);
       setHistoryError("Hãy chọn cả ngày bắt đầu và ngày kết thúc để lọc lịch sử.");
       return;
     }
     if (historyFrom && historyFrom > historyTo) {
+      setHistoryLoading(false);
+      setHistoryPages(0);
       setHistoryError("Ngày bắt đầu phải trước hoặc bằng ngày kết thúc.");
       return;
     }
     try {
+      setHistoryLoading(true);
+      setHistoryError("");
       const token = localStorage.getItem("token");
       if (!token) throw new Error("Authentication failed: No token found!");
       const response = await axios.get(`${API_BASE_URL}/api/payments/history`, {
@@ -191,7 +204,10 @@ function PaymentPage({ requestedBillId }) {
     } catch (requestError) {
       if (signal.aborted) return;
       setTransactions([]);
+      setHistoryPages(0);
       setHistoryError(requestError.response?.data?.error || "Không tải được lịch sử thanh toán.");
+    } finally {
+      if (!signal.aborted) setHistoryLoading(false);
     }
   }, [accessMode, historyPage, historyFrom, historyTo]);
 
@@ -212,9 +228,9 @@ function PaymentPage({ requestedBillId }) {
   return (
     <Box pt={{ base: "130px", md: "80px", xl: "80px" }}>
       {billNotice && (
-        <Alert status={billNotice.includes("đã được thanh toán") ? "info" : "warning"} mb="20px">
+        <Alert status={billNotice.status} mb="20px">
           <AlertIcon />
-          {billNotice}
+          {billNotice.message}
         </Alert>
       )}
       <Flex mb="20px" align="center" direction="column">
@@ -237,13 +253,14 @@ function PaymentPage({ requestedBillId }) {
         <ColumnsTable
           columnsConfig={columnsBillDataColumns}
           tableData={tableBillData}
+          isLoading={billsLoading}
           refreshData={refreshData}
           restricted={accessMode === "restricted"}
         />
       </SimpleGrid>
 
       {accessMode === "resident" && (
-        <Box mt="30px" p="20px" bg="white" borderRadius="16px" boxShadow="sm">
+        <Box mt={6} p={{ base: 4, md: 5 }} bg="surface" borderRadius="panel" borderWidth="1px" borderColor="hairline">
           <Flex justify="space-between" align="center" wrap="wrap" gap="12px" mb="16px">
             <Text fontSize="xl" fontWeight="bold">Lịch sử giao dịch</Text>
             <Flex gap="8px" align="center" wrap="wrap">
@@ -256,7 +273,8 @@ function PaymentPage({ requestedBillId }) {
             </Flex>
           </Flex>
           {historyError && <Text color="red.500" mb="12px">{historyError}</Text>}
-          <Box overflowX="auto">
+          {historyLoading && transactions.length > 0 && <Text role="status" color="mutedInk">Đang tải lịch sử giao dịch…</Text>}
+          <Box overflowX="auto" role="region" tabIndex={0} aria-label="Bảng lịch sử giao dịch">
             <Table size="sm" variant="simple">
               <Thead><Tr>
                 <Th>Giao dịch</Th><Th>Hóa đơn</Th><Th>Phương thức</Th><Th isNumeric>Số tiền</Th><Th>Trạng thái</Th><Th>Thời điểm</Th>
@@ -272,14 +290,18 @@ function PaymentPage({ requestedBillId }) {
                     <Td>{formatDateTime(transaction.transactionTime || transaction.createdAt)}</Td>
                   </Tr>
                 ))}
-                {!transactions.length && !historyError && <Tr><Td colSpan={6}><Text py="8px" color="gray.500">Chưa có giao dịch.</Text></Td></Tr>}
+                {!transactions.length && !historyError && (
+                  <Tr><Td colSpan={6}><Text role="status" py={2} color="mutedInk">
+                    {historyLoading ? "Đang tải lịch sử giao dịch…" : "Chưa có giao dịch."}
+                  </Text></Td></Tr>
+                )}
               </Tbody>
             </Table>
           </Box>
           <Flex justify="center" align="center" gap="12px" mt="16px">
-            <Button size="sm" onClick={() => setHistoryPage((page) => Math.max(0, page - 1))} isDisabled={historyPage === 0}>Trước</Button>
-            <Text fontSize="sm">Trang {historyPage + 1} / {Math.max(1, historyPages)}</Text>
-            <Button size="sm" onClick={() => setHistoryPage((page) => page + 1)} isDisabled={historyPage + 1 >= historyPages}>Tiếp</Button>
+            <Button size="sm" onClick={() => setHistoryPage((page) => Math.max(0, page - 1))} isDisabled={historyLoading || historyPage === 0}>Trước</Button>
+            {historyPages > 0 && <Text fontSize="sm">Trang {historyPage + 1} / {historyPages}</Text>}
+            <Button size="sm" onClick={() => setHistoryPage((page) => page + 1)} isDisabled={historyLoading || historyPage + 1 >= historyPages}>Tiếp</Button>
           </Flex>
         </Box>
       )}

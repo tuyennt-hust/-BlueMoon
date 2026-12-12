@@ -19,7 +19,7 @@ describe('BillPaymentTable', () => {
       </ChakraProvider>,
     );
 
-    expect(await screen.findByRole('button', { name: 'Pay' })).toBeDisabled();
-    expect(screen.getByText('Cancelled')).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: 'Thanh toán' })).toBeDisabled();
+    expect(screen.getByText('Đã hủy')).toBeInTheDocument();
   });
 });

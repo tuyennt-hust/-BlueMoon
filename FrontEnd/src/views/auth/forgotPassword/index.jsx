@@ -179,7 +179,7 @@ function SignIn() {
       >
         <Box me="auto">
           <Heading color={textColor} fontSize="36px" mb="10px">
-            Change Password
+            Khôi phục mật khẩu
           </Heading>
           <Text
             mb="36px"
@@ -188,7 +188,7 @@ function SignIn() {
             fontWeight="400"
             fontSize="md"
           >
-            Enter your usename to change your password
+            Nhập tên đăng nhập để nhận mã xác minh.
           </Text>
         </Box>
         <Flex
@@ -210,14 +210,14 @@ function SignIn() {
               color={textColor}
               display="flex"
             >
-              Username<Text color={brandStars}>*</Text>
+              Tên đăng nhập<Text color={brandStars}>*</Text>
             </FormLabel>
             <InputGroup size="md">
               <Input
                 isRequired={true}
                 type = "text"
                 fontSize="sm"
-                placeholder="nguyenvana123"
+                aria-label="Tên đăng nhập" autoComplete="username" placeholder="Tên đăng nhập"
                 mb="24px"
                 size="lg"
                 variant="auth"
@@ -238,7 +238,7 @@ function SignIn() {
               mb="24px"
               onClick={handleSend}
             >
-              Submit
+              Gửi mã xác minh
             </Button>
           </FormControl>
           <Flex

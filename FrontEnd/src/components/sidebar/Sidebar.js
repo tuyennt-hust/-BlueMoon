@@ -76,14 +76,15 @@ export function SidebarResponsive(props) {
 
   return (
     <Flex display={{ sm: "flex", xl: "none" }} alignItems='center'>
-      <Flex ref={btnRef} w='max-content' h='max-content' onClick={onOpen}>
+      <Flex as="button" type="button" ref={btnRef} w="touchTarget" h="touchTarget"
+        align="center" justify="center" aria-label="Mở điều hướng"
+        aria-expanded={isOpen} onClick={onOpen}>
         <Icon
           as={IoMenuOutline}
           color={menuColor}
           my='auto'
           w='20px'
           h='20px'
-          me='10px'
           _hover={{ cursor: "pointer" }}
         />
       </Flex>
@@ -95,6 +96,7 @@ export function SidebarResponsive(props) {
         <DrawerOverlay />
         <DrawerContent w='285px' maxW='285px' bg={sidebarBackgroundColor}>
           <DrawerCloseButton
+            aria-label="Đóng điều hướng"
             zIndex='3'
             onClose={onClose}
             _focus={{ boxShadow: "none" }}

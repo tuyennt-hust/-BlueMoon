@@ -170,9 +170,9 @@ describe('payment history', () => {
   });
 
   it.each([
-    ['PAID', 'Hóa đơn này đã được thanh toán.'],
-    ['CANCELLED', 'Hóa đơn này đã bị hủy và không thể thanh toán.'],
-  ])('shows the correct notice for a %s bill', async (status, notice) => {
+    ['PAID', 'Hóa đơn này đã được thanh toán.', 'info'],
+    ['CANCELLED', 'Hóa đơn này đã bị hủy và không thể thanh toán.', 'warning'],
+  ])('shows the correct notice for a %s bill', async (status, notice, severity) => {
     axios.get.mockImplementation((url) => {
       if (url.includes('/api/user/home')) {
         return Promise.resolve({ data: { resident: { apartmentNumbers: ['A-101'] } } });
@@ -188,7 +188,7 @@ describe('payment history', () => {
 
     renderPaymentPage('/user/payment?billId=21');
 
-    expect(await screen.findByText(notice)).toBeInTheDocument();
+    expect((await screen.findByText(notice)).closest('[role="alert"]')).toHaveAttribute('data-status', severity);
     expect(screen.getByText('21')).toBeInTheDocument();
   });
 
