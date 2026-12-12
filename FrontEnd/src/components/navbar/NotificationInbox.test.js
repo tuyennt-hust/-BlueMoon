@@ -25,7 +25,10 @@ jest.mock('components/card/Card.js', () => ({
   default: ({ children }) => require('react').createElement('div', null, children),
 }));
 jest.mock('components/menu/MainMenu', () => ({ __esModule: true, default: () => null }));
-jest.mock('routes', () => [{ layout: '/admin', path: '/bill' }]);
+jest.mock('routes', () => [
+  { layout: '/admin', path: '/bill' },
+  { layout: '/user', path: '/payment' },
+]);
 
 const interval = 180000;
 const checkUrl = /\/api\/notifications\/check$/;
@@ -54,7 +57,8 @@ function deferred() {
 }
 
 function Location() {
-  return <div data-testid="location">{useLocation().pathname}</div>;
+  const { pathname, search } = useLocation();
+  return <div data-testid="location">{pathname}{search}</div>;
 }
 
 function mount(component = <HeaderLinks />) {
@@ -151,7 +155,17 @@ test('F05 mark-one success updates unread state and navigates through the router
   expect(fetch).toHaveBeenCalledTimes(2);
 });
 
-test.each(['https://other.example/admin/bill', '/api/notifications/check', '/bills/7/payment'])(
+test.each(['/bills/42/payment', '/user/payment?billId=42'])(
+  'F05 opens bill 42 from %s', async (linkAPI) => {
+    fetch.mockResolvedValueOnce(response(200, inbox([notification({ linkAPI })]))).mockResolvedValueOnce(response(200));
+    mount();
+    const item = await screen.findByText('Monthly bill');
+    await act(async () => { fireEvent.click(item); });
+    expect(screen.getByTestId('location')).toHaveTextContent('/user/payment?billId=42');
+  },
+);
+
+test.each(['https://other.example/admin/bill', '/api/notifications/check', '/bills/0/payment', '/user/apartment-detail'])(
   'F05 does not use an external or unregistered destination %s', async (linkAPI) => {
     fetch.mockResolvedValueOnce(response(200, inbox([notification({ linkAPI })]))).mockResolvedValueOnce(response(200));
     mount();

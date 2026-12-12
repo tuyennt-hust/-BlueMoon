@@ -13,8 +13,10 @@ TV5 điều phối theo [phân công hiện hành](TEAM_ASSIGNMENT.md). Phạm v
 | PB-V1-03 | Quản lý căn hộ, hộ gia đình, cư dân và biến động cư trú | TV2, phối hợp TV1 | P1 | PB-QA-04, ERD DRAFT và quy ước quyền dữ liệu | Chủ module duyệt kịch bản vòng đời, liên kết hai phía và lịch sử cư trú. Có ca thêm/sửa/xóa hoặc vô hiệu hóa theo quy tắc đã chốt, tạm trú/tạm vắng và kiểm tra quyền liên căn hộ. | PROPOSED | MH-01, MH-02, Bài 7.4 |
 | PB-V1-04 | Hoàn thiện phí định kỳ, đóng góp theo đợt và lập hóa đơn theo hộ | TV3, phối hợp TV2 | P1 | PB-QA-04, khóa hộ/căn và quy tắc kỳ/đợt | Tính phí dịch vụ theo diện tích, áp dụng đơn giá phí dịch vụ và quản lý theo cấu hình đã duyệt. Theo dõi đóng góp tự nguyện theo đợt. Có ca tạo, lọc, sai dữ liệu và thử lại cùng kỳ để kiểm tra trùng. | PROPOSED | MH-03, Bài 6.3–6.5, Bài 9.2 |
 | PB-V1-05 | Xác minh ghi nhận thu thủ công theo hộ | TV3, phối hợp TV4 | P1 | PB-V1-04, quy tắc số tiền và chuyển trạng thái được duyệt | Khoản hợp lệ được ghi đúng hộ/hóa đơn, quyền và trạng thái. Kiểm tra số tiền không hợp lệ, khoản nộp lặp và truy vết giao dịch thủ công. | PROPOSED · xác nhận tay đã qua một ca baseline | MH-04, MH-11, Bài 9.3 |
-| PB-V1-06 | Hoàn thiện thông báo thu tiền và navbar, BM-02 | TV5, phối hợp TV1, TV2 | P1 | PB-QA-04, quyền người nhận và liên kết hộ/căn hộ | Có bằng chứng thông báo theo hộ/kỳ đến đúng cư dân. Navbar hiển thị thông báo và xử lý đánh dấu đọc/xóa theo API được duyệt. Gửi và xem lịch sử thủ công vẫn qua kiểm thử. | OPEN · BM-02, `BL:NOTI-03` chưa triển khai | MH-06, MH-11 |
-| PB-V1-07 | Hoàn thiện lịch sử và thống kê thu phí/đóng góp | TV4, phối hợp TV3 | P1 | PB-V1-04, PB-V1-05, quy tắc đối soát và chỉ tiêu được duyệt | Lịch sử hiển thị đúng quyền. Tổng tiền, số hộ, khoản đã thu/còn phải thu theo kỳ hoặc đợt khớp hóa đơn và giao dịch. Số liệu phân biệt nguồn ghi nhận thủ công và SePay khi có tích hợp. | PROPOSED | MH-04, MH-05, Bài 6.1, luồng Chương 9 |
+| PB-V1-06 | Hoàn thiện thông báo thu tiền và navbar, BM-02 | TV5, phối hợp TV1, TV2 | P1 | PB-QA-04, quyền người nhận và liên kết hộ/căn hộ | Có bằng chứng thông báo theo hộ/kỳ đến đúng cư dân. Navbar hiển thị thông báo và xử lý đánh dấu đọc/xóa theo API được duyệt. Gửi và xem lịch sử thủ công vẫn qua kiểm thử. | OPEN · ứng viên FINAL-01A đã kiểm thử điều hướng theo `billId` và link cũ có ID. `BL:NOTI-03` chưa triển khai | MH-06, MH-11 |
+| PB-V1-07 | Hoàn thiện lịch sử và thống kê thu phí/đóng góp | TV4, phối hợp TV3 và TV5 | P1 | PB-V1-04, PB-V1-05, quy tắc đối soát và chỉ tiêu được duyệt | Lịch sử hiển thị đúng quyền. Tổng tiền, số hộ, khoản đã thu/còn phải thu theo kỳ hoặc đợt khớp hóa đơn và giao dịch. Số liệu phân biệt nguồn ghi nhận thủ công và SePay khi có tích hợp. | OPEN · ứng viên FINAL-01A đã kiểm thử lịch sử và thống kê theo kỳ/đợt với dữ liệu thử. Contract chờ các owner rà | MH-04, MH-05, Bài 6.1, luồng Chương 9 |
+
+**Bằng chứng INT-07 tại `d86263c`.** PB-V1-04 đã kiểm thử cục bộ tính phí ban đầu, chống trùng và form đợt thu. Việc đối soát số tiền của đợt cũ còn chờ quyết định. PB-V1-05 có kiểm thử service cho ghi nhận thanh toán, còn chờ đối chiếu báo cáo. PB-V1-06 có test điều hướng link mới và link cũ, còn chờ kiểm thử gửi đến cư dân đầu cuối.
 
 ## V1 — Phần mở rộng SePay của nhóm
 
@@ -30,6 +32,14 @@ TV5 điều phối theo [phân công hiện hành](TEAM_ASSIGNMENT.md). Phạm v
 | PB-V2-02 | Tích hợp khoản thu hộ điện, nước và internet | TV3, phối hợp TV2, TV5 | P2 | PB-V1-04, PB-QA-04, thông báo nhà cung cấp và quy tắc kỳ thu | Giá trị thu hộ theo hộ/kỳ truy được đến thông báo nguồn. Tạo lô, thử lại, dữ liệu sai và màn hình tra cứu có ca kiểm thử. | PROPOSED | MH-07, MH-11 |
 
 ## Đảm bảo chất lượng, tích hợp và hồ sơ học phần
+
+### Theo dõi sau FINAL-01A
+
+| ID | Mức độ | Trạng thái |
+|---|---|---|
+| AUD-01 · INT-R01 | P0 | OPEN · Ứng viên đã kiểm thử phạm vi chi tiết căn theo hộ hiện hành. Còn rà các đường đọc dữ liệu cùng consumer và duyệt contract. |
+| AUD-02 · Quyền đọc legacy | P0 | OPEN · FINAL-02 rà quyền đọc căn/hóa đơn theo vai trò và phạm vi dữ liệu. |
+| AUD-03 · Bootstrap admin | P0 | OPEN · FINAL-02 xử lý cấu hình khởi tạo tài khoản quản trị. |
 
 | ID | Mô tả | Owner | Priority | Dependency | Acceptance criteria | Trạng thái | Yêu cầu liên quan |
 |---|---|---|---|---|---|---|---|

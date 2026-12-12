@@ -217,7 +217,7 @@ test("creates a campaign with mandatory synced from FeeType, suggested amount an
   expect(callsTo("/api/admin/fee-types")[0][1]).toEqual({ ...AUTH, params: { activeOnly: true } });
 
   fireEvent.change(feeSelect, { target: { value: "QL" } });
-  expect(within(dialog).getByLabelText(/Số tiền mặc định/)).toHaveValue(7000);
+  expect(within(dialog).getByLabelText(/Số tiền mặc định cho mỗi hóa đơn/)).toHaveValue(null);
   expect(within(dialog).getByText("Bắt buộc")).toBeInTheDocument();
 
   fireEvent.change(within(dialog).getByLabelText(/Mã đợt thu/), { target: { value: "QL-2026-08" } });
@@ -235,7 +235,7 @@ test("creates a campaign with mandatory synced from FeeType, suggested amount an
         feeCode: "QL",
         period: "2026-08",
         dueDate: "2026-08-31",
-        defaultAmount: 7000,
+        defaultAmount: null,
         mandatory: true,
         description: null,
       },

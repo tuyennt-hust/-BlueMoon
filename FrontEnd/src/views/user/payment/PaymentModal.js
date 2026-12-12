@@ -20,7 +20,7 @@ import { useEffect, useState } from 'react';
 
 const API_BASE_URL = process.env.REACT_APP_API_BASE_URL;
 
-const PaymentModal = ({ isOpen, onClose, onPaymentConfirmed, id }) => {
+const PaymentModal = ({ isOpen, onClose, onPaymentConfirmed, id, restricted = false }) => {
   const textColor = useColorModeValue('secondaryGray.900', 'white');
   const [checkout, setCheckout] = useState(null);
   const [loading, setLoading] = useState(false);
@@ -78,12 +78,20 @@ const PaymentModal = ({ isOpen, onClose, onPaymentConfirmed, id }) => {
       if (!active) return;
       attempts += 1;
       try {
+        const path = restricted
+          ? '/api/user/legacy-bills'
+          : `/api/payments/transactions/${checkout.transactionId}`;
         const response = await axios.get(
-          `${API_BASE_URL}/api/payments/transactions/${checkout.transactionId}`,
+          `${API_BASE_URL}${path}`,
           { headers: { Authorization: `Bearer ${token}` } },
         );
         if (!active) return;
-        const status = response.data?.status;
+        // A restricted account can only check whether the bill is still accessible.
+        if (restricted && !response.data.some((bill) => String(bill.id) === String(id))) {
+          onClose();
+          return;
+        }
+        const status = restricted ? 'PENDING' : response.data?.status;
         setPaymentStatus(status || 'PENDING');
         if (status === 'SUCCESS') {
           onPaymentConfirmed?.();
@@ -94,6 +102,10 @@ const PaymentModal = ({ isOpen, onClose, onPaymentConfirmed, id }) => {
           return;
         }
       } catch (pollError) {
+        if (active && restricted && [401, 403].includes(pollError.response?.status)) {
+          onClose();
+          return;
+        }
         if (active && pollError.response?.status === 409) {
           setError(pollError.response?.data?.error || 'Tài khoản chưa có quyền xem giao dịch này.');
           return;
@@ -109,7 +121,7 @@ const PaymentModal = ({ isOpen, onClose, onPaymentConfirmed, id }) => {
       active = false;
       clearTimeout(timeoutId);
     };
-  }, [isOpen, checkout?.transactionId, onPaymentConfirmed]);
+  }, [isOpen, checkout?.transactionId, id, onClose, onPaymentConfirmed, restricted]);
 
   const handleClose = () => {
     setCheckout(null);

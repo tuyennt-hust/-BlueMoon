@@ -136,7 +136,9 @@ function CampaignFormModal({ isOpen, onClose, onCreated }) {
 
   const handleFeeCodeChange = (feeCode) => {
     const feeType = feeTypes.find((t) => t.feeCode === feeCode);
-    const suggested = feeType?.defaultAmount ?? "";
+    const unit = feeType?.unit?.toLowerCase() ?? "";
+    const perSquareMeter = unit.includes("m²") || unit.includes("m2");
+    const suggested = perSquareMeter ? "" : (feeType?.defaultAmount ?? "");
     setForm((prev) => {
       // Chỉ thay số tiền khi người dùng chưa tự sửa (đang là giá trị gợi ý trước đó hoặc trống).
       const keepManual = prev.defaultAmount !== "" && String(prev.defaultAmount) !== String(autoAmountRef.current);
@@ -236,11 +238,11 @@ function CampaignFormModal({ isOpen, onClose, onCreated }) {
               <FormErrorMessage>{errors.dueDate}</FormErrorMessage>
             </FormControl>
             <FormControl isInvalid={Boolean(errors.defaultAmount)}>
-              <FormLabel>Số tiền mặc định (VNĐ)</FormLabel>
+              <FormLabel>Số tiền mặc định cho mỗi hóa đơn (VNĐ)</FormLabel>
               <Input name="defaultAmount" type="number" min="1" step="1" value={form.defaultAmount} onChange={(e) => setField("defaultAmount", e.target.value)} />
               {errors.defaultAmount
                 ? <FormErrorMessage>{errors.defaultAmount}</FormErrorMessage>
-                : <FormHelperText>Gợi ý theo đơn giá của loại phí; để trống nếu không cố định.</FormHelperText>}
+                : <FormHelperText>Tổng tiền cố định cho một hóa đơn. Để trống để phí định kỳ ban đầu áp dụng cấu hình của loại phí.</FormHelperText>}
             </FormControl>
           </SimpleGrid>
           <FormControl mt="4" isInvalid={Boolean(errors.description)}>
