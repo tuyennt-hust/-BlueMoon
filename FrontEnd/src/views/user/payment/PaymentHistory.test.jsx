@@ -6,8 +6,10 @@ import axios from 'axios';
 import Settings from './index';
 
 jest.mock('axios');
-jest.mock('./ColumnsTable', () => ({ tableData, refreshData }) => (
+jest.mock('./ColumnsTable', () => ({ columnsConfig, tableData, refreshData }) => (
   <><span>{tableData.map((bill) => bill.id).join(',')}</span>
+    {columnsConfig.some(({ accessor }) => accessor === 'apartmentNumber')
+      && <span>{tableData.map((bill) => bill.apartmentNumber).filter(Boolean).join(',')}</span>}
     <button onClick={refreshData}>Làm mới</button></>
 ));
 
@@ -93,6 +95,31 @@ describe('payment history', () => {
     expect(screen.queryByText('20')).not.toBeInTheDocument();
     expect(screen.queryByText(/Căn hộ đang cư trú/)).not.toBeInTheDocument();
     expect(axios.get).not.toHaveBeenCalledWith(expect.stringContaining('apartmentNumber='), expect.anything());
+  });
+
+  it('opens a former household bill from its notification and lists it with current bills once', async () => {
+    axios.get.mockImplementation((url) => {
+      if (url.endsWith('/api/user/home')) {
+        return Promise.resolve({ data: { resident: { id: 6 } } });
+      }
+      const currentBill = { id: 23, status: 'UNPAID', representativeResidentIdAtIssue: 6 };
+      if (url.endsWith('/api/user/apartment-detail')) {
+        return Promise.resolve({ data: { apartment: { apartmentNumber: 'A-102' }, bills: [currentBill] } });
+      }
+      if (url.endsWith('/api/user/assigned-unpaid-bills')) {
+        return Promise.resolve({ data: [{ id: 22, apartmentNumber: 'A-101', status: 'UNPAID' }, currentBill] });
+      }
+      return Promise.resolve({ data: { content: [], totalPages: 0 } });
+    });
+
+    renderPaymentPage('/user/payment?billId=22');
+
+    expect(await screen.findByText('22')).toBeInTheDocument();
+    expect(screen.getByText('A-101')).toBeInTheDocument();
+    expect(screen.queryByText('23')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('link', { name: 'Danh sách hóa đơn' }));
+    expect(await screen.findByText('23,22')).toBeInTheDocument();
+    expect(screen.getByText('Căn hộ đang cư trú A-102')).toBeInTheDocument();
   });
 
   it('ignores a late response after switching bills, then restores the apartment list', async () => {

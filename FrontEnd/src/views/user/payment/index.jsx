@@ -71,39 +71,37 @@ function PaymentPage({ requestedBillId }) {
       const resident = response.data.resident;
       setAccessMode("resident");
 
-      let apartmentDetails;
-      try {
-        const current = await axios.get(`${API_BASE_URL}/api/user/apartment-detail`, { headers, signal });
-        if (signal.aborted) return;
-        apartmentDetails = current.data;
-      } catch (detailError) {
-        if (signal.aborted) return;
-        setApartmentNumber("");
-        setTableBillData([]);
-        const denied = [403, 404].includes(detailError.response?.status);
-        if (targetBillId) {
-          setBillNotice(denied ? "Không tìm thấy hóa đơn này hoặc bạn không có quyền truy cập."
-            : "Không tải được hóa đơn. Vui lòng thử lại.");
-        } else {
-          setError(denied ? "Bạn chưa có căn hộ được cấp quyền xem."
-            : "Không tải được hóa đơn. Vui lòng thử lại.");
+      const [current, assigned] = await Promise.allSettled([
+        axios.get(`${API_BASE_URL}/api/user/apartment-detail`, { headers, signal }),
+        axios.get(`${API_BASE_URL}/api/user/assigned-unpaid-bills`, { headers, signal }),
+      ]);
+      if (signal.aborted) return;
+      const apartmentDetails = current.value?.data;
+      const currentBills = apartmentDetails?.bills || [];
+      const assignedBills = Array.isArray(assigned.value?.data) ? assigned.value.data : [];
+      const detailDenied = [403, 404].includes(current.reason?.response?.status);
+      const loadFailed = assigned.status === "rejected" || (current.status === "rejected" && !detailDenied);
+
+      setApartmentNumber(apartmentDetails?.apartment?.apartmentNumber || "");
+      if (!targetBillId) {
+        const currentIds = new Set(currentBills.map((bill) => String(bill.id)));
+        setTableBillData([...currentBills, ...assignedBills.filter((bill) => !currentIds.has(String(bill.id)))]);
+        if (loadFailed) {
+          setError("Không tải được đầy đủ hóa đơn. Vui lòng thử lại.");
+        } else if (detailDenied && assignedBills.length === 0) {
+          setError("Bạn chưa có căn hộ được cấp quyền xem.");
         }
         return;
       }
-
-      const bills = apartmentDetails?.bills || [];
-      setApartmentNumber(apartmentDetails?.apartment?.apartmentNumber || "");
-      if (!targetBillId) {
-        setTableBillData(bills);
-        return;
-      }
-      const matchingBill = bills.find((bill) => String(bill.id) === targetBillId
+      const matchingBill = currentBills.find((bill) => String(bill.id) === targetBillId
         && (bill.representativeResidentIdAtIssue == null
-          || String(bill.representativeResidentIdAtIssue) === String(resident?.id)));
+          || String(bill.representativeResidentIdAtIssue) === String(resident?.id)))
+        || assignedBills.find((bill) => String(bill.id) === targetBillId);
 
       if (!matchingBill) {
         setTableBillData([]);
-        setBillNotice("Không tìm thấy hóa đơn này hoặc bạn không có quyền truy cập.");
+        setBillNotice(loadFailed ? "Không tải được hóa đơn. Vui lòng thử lại."
+          : "Không tìm thấy hóa đơn này hoặc bạn không có quyền truy cập.");
         return;
       }
 

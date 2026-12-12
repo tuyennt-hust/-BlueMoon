@@ -41,3 +41,22 @@ test("shows a permission message when the scoped details API returns a bodyless 
   expect(await screen.findByText("Bạn chưa có căn hộ được cấp quyền xem.")).toBeInTheDocument();
   expect(screen.queryByRole("button", { name: "View Details" })).not.toBeInTheDocument();
 });
+
+test("shows only the household member fields returned by the scoped API", async () => {
+  global.fetch.mockResolvedValue({
+    ok: true,
+    json: async () => ({
+      apartment: { apartmentNumber: "A-102" },
+      residents: [{ id: 9, fullName: "Cư dân mẫu", householdRole: "HEAD", presenceStatus: "TAMVANG" }],
+      bills: [],
+    }),
+  });
+  renderProfile();
+
+  fireEvent.click(await screen.findByRole("button", { name: "View Residents" }));
+  expect(await screen.findByText("Cư dân mẫu")).toBeInTheDocument();
+  expect(screen.getByText("Chủ hộ")).toBeInTheDocument();
+  expect(screen.getByText("Tạm vắng")).toBeInTheDocument();
+  expect(screen.queryByRole("columnheader", { name: "Email" })).not.toBeInTheDocument();
+  expect(screen.queryByRole("columnheader", { name: "Phone" })).not.toBeInTheDocument();
+});

@@ -26,6 +26,8 @@ Giữ frontend/backend tách biệt theo kiến trúc hiện tại. Các README 
 - **Thanh toán và thông báo.** Có xác nhận thanh toán thủ công, dữ liệu QR trên hóa đơn và trang cư dân đọc hóa đơn theo căn hộ. Modal thanh toán còn giữ chỗ. Chưa thấy webhook SePay hoạt động trong luồng mã, mô hình giao dịch riêng, lịch sử và thống kê thu phí thực. Có dịch vụ lưu thông báo và API gửi tay. Nhóm API cho navbar đọc/xóa thông báo còn thiếu.
 - **Tài nguyên cũ.** Có HTML Mazer, dashboard Horizon UI dùng dữ liệu mẫu và các nhánh bảng/hồ sơ cũ. Hai component trong `admin/dataTables/components/` vẫn được màn hình căn hộ sử dụng. Xem [kiểm kê file](FILE_OWNERSHIP.md) trước khi thay đổi.
 
+Ứng viên FINAL-02A-FIX bổ sung đường đọc hóa đơn chưa trả theo snapshot đại diện. Sau khi chuyển căn, cư dân vẫn thấy hóa đơn được giao lúc phát hành. Quyền đọc dữ liệu căn hộ và hộ gia đình tiếp tục theo membership hiện hành. [API contract](API_CONTRACT.md#final-02a--quyền-đọc-dữ-liệu-và-căn-hộ-legacy-draft-tv1tv2tv3tv4tv5)
+
 ## Ưu tiên tích hợp
 
 1. Chốt liên kết dữ liệu căn hộ/cư dân, quyền truy cập theo dữ liệu và các mục API contract còn DRAFT.

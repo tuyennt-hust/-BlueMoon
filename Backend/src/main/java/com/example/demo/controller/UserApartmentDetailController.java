@@ -3,7 +3,10 @@ package com.example.demo.controller;
 import com.example.demo.entity.Apartment;
 import com.example.demo.entity.Bill;
 import com.example.demo.entity.Household;
+import com.example.demo.entity.HouseholdMember;
 import com.example.demo.entity.Resident;
+import com.example.demo.enums.HouseholdRole;
+import com.example.demo.enums.PresenceStatus;
 import com.example.demo.repository.HouseholdMemberRepository;
 import com.example.demo.service.ApartmentService;
 import com.example.demo.service.BillService;
@@ -56,9 +59,12 @@ public class UserApartmentDetailController {
             if (apartmentNumber == null) return ResponseEntity.badRequest().build();
             Apartment apartment = apartmentService.getApartmentByNumber(apartmentNumber);
             if (apartment == null) return ResponseEntity.notFound().build();
+            apartment = Hibernate.unproxy(apartment, Apartment.class);
             Set<Long> residentIds = apartment.getResidentIds();
             Set<Resident> residents = residentIds == null || residentIds.isEmpty()
-                    ? Set.of() : residentService.findByIdIn(residentIds);
+                    ? Set.of() : residentService.findByIdIn(residentIds).stream()
+                            .map(resident -> Hibernate.unproxy(resident, Resident.class))
+                            .collect(Collectors.toSet());
             return ResponseEntity.ok(detail(apartment, findBills(apartment), residents));
         }
 
@@ -82,16 +88,15 @@ public class UserApartmentDetailController {
                 .filter(bill -> bill.getIssueApartmentId() == null
                         ? apartment.getApartmentNumber().equals(bill.getApartmentNumber())
                         : apartment.getId().equals(bill.getIssueApartmentId()))
-                .filter(bill -> bill.getHouseholdId() == null
-                        ? residentId.equals(bill.getRepresentativeResidentIdAtIssue())
-                        : household.getId().equals(bill.getHouseholdId()))
+                .filter(bill -> residentId.equals(bill.getRepresentativeResidentIdAtIssue()))
+                .filter(bill -> bill.getHouseholdId() == null || household.getId().equals(bill.getHouseholdId()))
                 .collect(Collectors.toSet());
-        Set<Resident> residents = householdMembers.findByHouseholdIdOrderByStartDateAsc(household.getId()).stream()
+        Set<HouseholdResident> residents = householdMembers.findByHouseholdIdOrderByStartDateAsc(household.getId()).stream()
                 .filter(member -> isEffective(member.getStartDate(), member.getEndDate(), today))
-                .map(member -> Hibernate.unproxy(member.getResident(), Resident.class))
+                .map(HouseholdResident::from)
                 .collect(Collectors.toSet());
         Set<Long> billIds = bills.stream().map(Bill::getId).collect(Collectors.toSet());
-        Set<Long> residentIds = residents.stream().map(Resident::getId).collect(Collectors.toSet());
+        Set<Long> residentIds = residents.stream().map(HouseholdResident::id).collect(Collectors.toSet());
         Apartment scopedApartment = new Apartment(apartment.getId(), apartment.getApartmentNumber(),
                 apartment.getRoomNumber(), apartment.getFloor(), apartment.getArea(), apartment.getStatus(),
                 billIds, residentIds, apartment.getType());
@@ -107,7 +112,16 @@ public class UserApartmentDetailController {
         return !start.isAfter(date) && (end == null || !end.isBefore(date));
     }
 
-    private Map<String, Object> detail(Apartment apartment, Set<Bill> bills, Set<Resident> residents) {
+    private Map<String, Object> detail(Apartment apartment, Set<Bill> bills, Set<?> residents) {
         return Map.of("apartment", apartment, "bills", bills, "residents", residents);
+    }
+
+    private record HouseholdResident(Long id, String fullName, HouseholdRole householdRole,
+                                     PresenceStatus presenceStatus) {
+        static HouseholdResident from(HouseholdMember member) {
+            Resident resident = member.getResident();
+            return new HouseholdResident(resident.getId(), resident.getFullName(),
+                    member.getHouseholdRole(), member.getPresenceStatus());
+        }
     }
 }

@@ -199,8 +199,12 @@ public class UserService {
         if (user == null || !user.isActivation() || !user.isResidentAccessRestricted() || user.getResidentId() == null) {
             return List.of();
         }
+        return findAssignedUnpaidBills(user.getResidentId());
+    }
+
+    public List<Bill> findAssignedUnpaidBills(Long residentId) {
         return billRepository.findByRepresentativeResidentIdAtIssueAndStatusOrderByDueDateAsc(
-                user.getResidentId(), BillStatus.UNPAID);
+                residentId, BillStatus.UNPAID);
     }
 
     public boolean canRestrictedUserAccessBill(String username, Long billId) {

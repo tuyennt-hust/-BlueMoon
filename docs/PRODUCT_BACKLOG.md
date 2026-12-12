@@ -37,9 +37,10 @@ TV5 điều phối theo [phân công hiện hành](TEAM_ASSIGNMENT.md). Phạm v
 
 | ID | Mức độ | Trạng thái |
 |---|---|---|
-| AUD-01 · INT-R01 | P0 | OPEN · Ứng viên đã kiểm thử phạm vi chi tiết căn theo hộ hiện hành. Còn rà các đường đọc dữ liệu cùng consumer và duyệt contract. |
-| AUD-02 · Quyền đọc legacy | P0 | OPEN · FINAL-02 rà quyền đọc căn/hóa đơn theo vai trò và phạm vi dữ liệu. |
+| AUD-01 · INT-R01 | P0 | ỨNG VIÊN · FINAL-02A-FIX bổ sung đường đọc hóa đơn chưa trả theo snapshot sau chuyển căn. Chờ review bản vá. |
+| AUD-02 · Quyền đọc legacy | P0 | ĐÃ NGHIỆM THU ỨNG VIÊN · FINAL-02A. |
 | AUD-03 · Bootstrap admin | P0 | OPEN · FINAL-02 xử lý cấu hình khởi tạo tài khoản quản trị. |
+| AUD-14 · Căn hộ thiếu loại | P1 | ĐÃ NGHIỆM THU ỨNG VIÊN · FINAL-02A. |
 
 | ID | Mô tả | Owner | Priority | Dependency | Acceptance criteria | Trạng thái | Yêu cầu liên quan |
 |---|---|---|---|---|---|---|---|

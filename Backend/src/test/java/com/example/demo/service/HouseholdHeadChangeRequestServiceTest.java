@@ -15,9 +15,13 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
 import org.mockito.InOrder;
 import org.mockito.Mock;
+import org.mockito.Spy;
 import org.mockito.junit.jupiter.MockitoExtension;
 
+import java.time.Clock;
+import java.time.Instant;
 import java.time.LocalDate;
+import java.time.ZoneId;
 import java.util.List;
 import java.util.Optional;
 
@@ -31,11 +35,16 @@ import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
 class HouseholdHeadChangeRequestServiceTest {
+    private static final Clock PROJECT_CLOCK = Clock.fixed(
+            Instant.parse("2026-06-15T18:00:00Z"), ZoneId.of("Asia/Ho_Chi_Minh"));
+    private static final LocalDate TODAY = LocalDate.now(PROJECT_CLOCK);
+
     @Mock private HouseholdRepository householdRepository;
     @Mock private ResidentRepository residentRepository;
     @Mock private HouseholdMemberRepository householdMemberRepository;
     @Mock private HouseholdHeadChangeRequestRepository requestRepository;
     @Mock private HouseholdService householdService;
+    @Spy private Clock projectClock = PROJECT_CLOCK;
 
     @InjectMocks private HouseholdHeadChangeRequestService requestService;
 
@@ -43,10 +52,11 @@ class HouseholdHeadChangeRequestServiceTest {
     void listsOnlyTheCurrentEligibleHouseholdForTheResident() {
         Household household = new Household();
         household.setId(30L);
+        household.setStartDate(TODAY);
         HouseholdMember membership = new HouseholdMember();
         membership.setHousehold(household);
         membership.setHouseholdRole(HouseholdRole.MEMBER);
-        when(householdMemberRepository.findMembershipForResidentOnDate(13L, LocalDate.now()))
+        when(householdMemberRepository.findMembershipForResidentOnDate(13L, TODAY))
                 .thenReturn(Optional.of(membership));
 
         assertEquals(List.of(30L), requestService.getEligibleHouseholdIds(13L));
@@ -57,10 +67,11 @@ class HouseholdHeadChangeRequestServiceTest {
     void excludesHouseholdsThatAlreadyHaveAPendingRequest() {
         Household household = new Household();
         household.setId(30L);
+        household.setStartDate(TODAY.minusDays(1));
         HouseholdMember membership = new HouseholdMember();
         membership.setHousehold(household);
         membership.setHouseholdRole(HouseholdRole.MEMBER);
-        when(householdMemberRepository.findMembershipForResidentOnDate(13L, LocalDate.now()))
+        when(householdMemberRepository.findMembershipForResidentOnDate(13L, TODAY))
                 .thenReturn(Optional.of(membership));
         when(requestRepository.existsByHouseholdIdAndStatus(30L, HeadChangeRequestStatus.PENDING))
                 .thenReturn(true);
@@ -72,9 +83,9 @@ class HouseholdHeadChangeRequestServiceTest {
     void excludesTheCurrentHeadAndResidentsWithoutACurrentMembership() {
         HouseholdMember head = new HouseholdMember();
         head.setHouseholdRole(HouseholdRole.HEAD);
-        when(householdMemberRepository.findMembershipForResidentOnDate(13L, LocalDate.now()))
+        when(householdMemberRepository.findMembershipForResidentOnDate(13L, TODAY))
                 .thenReturn(Optional.of(head));
-        when(householdMemberRepository.findMembershipForResidentOnDate(14L, LocalDate.now()))
+        when(householdMemberRepository.findMembershipForResidentOnDate(14L, TODAY))
                 .thenReturn(Optional.empty());
 
         assertEquals(List.of(), requestService.getEligibleHouseholdIds(13L));
@@ -88,13 +99,14 @@ class HouseholdHeadChangeRequestServiceTest {
         Long residentId = 13L;
         Household household = new Household();
         household.setId(householdId);
+        household.setStartDate(TODAY.minusDays(1));
         Resident resident = resident(residentId);
         HouseholdMember member = new HouseholdMember();
         member.setHouseholdRole(HouseholdRole.MEMBER);
 
         when(householdRepository.findByIdForUpdate(householdId)).thenReturn(Optional.of(household));
         when(residentRepository.findById(residentId)).thenReturn(Optional.of(resident));
-        when(householdMemberRepository.findMembershipOnDate(householdId, residentId, LocalDate.now()))
+        when(householdMemberRepository.findMembershipOnDate(householdId, residentId, TODAY))
                 .thenReturn(Optional.of(member));
         when(requestRepository.existsByHouseholdIdAndStatus(householdId, HeadChangeRequestStatus.PENDING))
                 .thenReturn(true);

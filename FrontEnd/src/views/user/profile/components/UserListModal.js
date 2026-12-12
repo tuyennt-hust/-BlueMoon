@@ -41,11 +41,8 @@ import {
                 <Tr>
                     <Th justifyContent="space-between" align="center" fontSize={{ sm: '10px', lg: '12px' }} color="gray.400">ID</Th>
                     <Th justifyContent="space-between" align="center" fontSize={{ sm: '10px', lg: '12px' }} color="gray.400">Full Name</Th>
-                    <Th justifyContent="space-between" align="center" fontSize={{ sm: '10px', lg: '12px' }} color="gray.400">Email</Th>
-                    <Th justifyContent="space-between" align="center" fontSize={{ sm: '10px', lg: '12px' }} color="gray.400">Phone</Th>
-                    <Th justifyContent="space-between" align="center" fontSize={{ sm: '10px', lg: '12px' }} color="gray.400">Age</Th>
-                    <Th justifyContent="space-between" align="center" fontSize={{ sm: '10px', lg: '12px' }} color="gray.400">Gender</Th>
-                    <Th justifyContent="space-between" align="center" fontSize={{ sm: '10px', lg: '12px' }} color="gray.400">Apartment</Th>
+                    <Th justifyContent="space-between" align="center" fontSize={{ sm: '10px', lg: '12px' }} color="gray.400">Vai trò trong hộ</Th>
+                    <Th justifyContent="space-between" align="center" fontSize={{ sm: '10px', lg: '12px' }} color="gray.400">Tình trạng cư trú</Th>
                 </Tr>
               </Thead>
               <Tbody>
@@ -53,11 +50,12 @@ import {
                   <Tr key={user.id}>
                     <Td color={textColor} fontSize="sm" fontWeight="700">{user.id}</Td>
                     <Td color={textColor} fontSize="sm" fontWeight="700">{user.fullName}</Td>
-                    <Td color={textColor} fontSize="sm" fontWeight="700">{user.email}</Td>
-                    <Td color={textColor} fontSize="sm" fontWeight="700">{user.phone}</Td>
-                    <Td color={textColor} fontSize="sm" fontWeight="700">{user.age || "N/A"}</Td>
-                    <Td color={textColor} fontSize="sm" fontWeight="700">{user.gender || "N/A"}</Td>
-                    <Td color={textColor} fontSize="sm" fontWeight="700">{user.apartmentNumbers.join(", ")}</Td>
+                    <Td color={textColor} fontSize="sm" fontWeight="700">
+                      {{ HEAD: "Chủ hộ", MEMBER: "Thành viên" }[user.householdRole] ?? "—"}
+                    </Td>
+                    <Td color={textColor} fontSize="sm" fontWeight="700">
+                      {{ PRESENT: "Có mặt", TAMVANG: "Tạm vắng" }[user.presenceStatus] ?? "—"}
+                    </Td>
                   </Tr>
                 ))}
               </Tbody>

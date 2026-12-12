@@ -155,7 +155,7 @@ public class ApartmentAPIController {
         dto.put("floor", apartment.getFloor());
         dto.put("area", apartment.getArea());
         dto.put("status", apartment.getStatus().name());
-        dto.put("type", apartment.getType().name());
+        dto.put("type", apartment.getType() == null ? null : apartment.getType().name());
         List<String> residentName = new ArrayList<>();
         if (apartment.getResidentIds() != null && !apartment.getResidentIds().isEmpty()) {
             for (Long id : apartment.getResidentIds()) {
