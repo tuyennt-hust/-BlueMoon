@@ -1,6 +1,7 @@
 package com.example.demo.service;
 
 import com.example.demo.entity.User;
+import com.example.demo.enums.Role;
 import com.example.demo.repository.UserRepository;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.security.core.userdetails.UserDetails;
@@ -25,10 +26,17 @@ public class CustomUserDetailsService implements UserDetailsService {
             throw new UsernameNotFoundException("Account is not activated");
         }
 
+        final String authority;
+        try {
+            authority = Role.normalizeAuthority(user.getRole());
+        } catch (IllegalArgumentException exception) {
+            throw new UsernameNotFoundException("User has an invalid role", exception);
+        }
+
         return org.springframework.security.core.userdetails.User
                 .withUsername(user.getName())
                 .password(user.getPassword())
-                .roles(user.getRole())
+                .authorities(authority)
                 .build();
     }
 }

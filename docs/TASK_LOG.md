@@ -1,32 +1,35 @@
 # Nhật ký công việc BlueMoon
 
-## INT-07-FIX — TV5, 2026-12-11
+### 2026-12-11 — TV1-FINAL-02, TV5 — nghiệm thu TV1-FINAL-01
 
-- Đóng blocker quyền đọc chi tiết căn hộ. `UserApartmentDetailController` dùng tài khoản xác thực và truy vấn thành viên Household hiện hành. Phản hồi lọc hóa đơn theo phạm vi căn hộ/hộ và loại dữ liệu của hộ cũ. Quyền admin và chính sách chỉ đọc hóa đơn legacy của tài khoản giới hạn giữ nguyên. Trang thanh toán lấy căn hộ hiện hành từ backend khi mở thông báo, kể cả khi danh sách căn hộ trên hồ sơ còn dữ liệu cũ.
-- Rà các API đọc dùng trực tiếp trong thanh toán. `/api/user/legacy-bills` có giới hạn theo tài khoản và snapshot hóa đơn chưa trả. Lịch sử và chi tiết giao dịch lấy theo snapshot đại diện ở `PaymentService`. `/api/admin/fee-statistics` yêu cầu `ROLE_ADMIN`. Không đổi JWT filter hay phạm vi INT-R01.
-- Ca quyền đọc ở MockMvc tái hiện `200` trước sửa và trả `403` sau sửa. Maven offline chạy `UserApartmentDetailControllerTest,JwtAuthenticationFilterTest,PaymentServiceTest` đạt 32/32. Jest chạy `PaymentHistory.test.jsx`, `PaymentModal.test.js`, `ColumnsTable.test.js` và `NotificationInbox.test.js` đạt 39/39. MySQL cục bộ, E2E và SePay thực tế **NOT RUN**.
-- Bản giao dùng lịch sử của main `8461db3` và merge commit gốc TV4 `6fe7648` trong worktree tách biệt. Workspace gốc tiếp tục giữ E04 và REL-02 để TV5 xử lý riêng.
+- TV5 duyệt `RESIDENT → ROLE_USER`, từ chối role không hợp lệ, `401` khi chưa xác thực hợp lệ và `403` khi tài khoản thiếu quyền. `API_CONTRACT.md` và `PROJECT_CONTEXT.md` ghi phần auth đã duyệt. `PRODUCT_BACKLOG.md` ghi kết quả BM-01 và mức kiểm chứng BM-04.
+- Baseline bàn giao là TV1 `72778fe` trên `main` `8461db3`. Áp dụng bản vá trong worktree cô lập. Đối chiếu blob của bản vá và chạy `git diff --check`. Phần cập nhật sau bản vá chỉ gồm tài liệu.
+- Chấp nhận bằng chứng TV1-FINAL-01 gồm Backend 201/201, Frontend 89/89, F07 11/11 và security regression trong phạm vi đã thử. Giữ PB-V1-02 ở trạng thái BLOCKED vì ca OTP thiếu cấu hình thử. INT-R01, E2E trình duyệt và SePay thực tế theo dõi riêng.
 
-## INT-07-FINAL — TV5, 2026-12-11
+### 2026-12-11 — TV1-FINAL-01, TV5 — PASS trong phạm vi F07, chờ review
 
-- TV5 chốt chỉ tiêu theo tập hộ khác nhau có hóa đơn còn hiệu lực. Hộ đã đóng phải hoàn tất mọi hóa đơn còn hiệu lực trong dòng. Hóa đơn thiếu định danh hộ không tăng số hộ. Bổ sung `outstanding = receivable - collected` vào DTO và bảng thống kê. Truy vấn đợt tự nguyện lọc rõ loại hóa đơn `CONTRIBUTION`. Dữ liệu lịch sử và đơn giá đã lưu không bị chỉnh.
-- **FIX REQUIRED trước khi push.** Rà mã tại baseline `8461db3` xác nhận API mới `/api/admin/fee-statistics` đi qua matcher `ROLE_ADMIN`. API dùng chung `/api/user/apartment-detail` chỉ yêu cầu xác thực, và controller trả hóa đơn theo căn hộ yêu cầu mà chưa đối chiếu phạm vi cư dân. TV1/TV2 cần phối hợp rà chính sách cấp quyền đọc. Giữ nguyên phạm vi TV1-FINAL và INT-R01.
-- Đã fetch `origin/main` (`8461db3`), `origin/feature/tv4-payment` (`6fe7648`) và `origin/feature/tv5-integration` (`ee3a780`). Nhánh TV5 local vẫn ở `6e2251d`. Lưu bản triển khai trong worktree `target/int-07` để review. Chưa tích hợp vào nhánh TV5, commit hoặc push do blocker. E04 và REL-02 vẫn ở workspace gốc.
-- MySQL regression, E2E và SePay thực tế **NOT RUN**. Không sửa database, chạy migration hoặc bật scheduler.
-- Hai test backend bị ảnh hưởng và test frontend thống kê đều PASS. Hibernate phân tích và bind tham số cho ba truy vấn JPQL theo dialect MySQL khi không kết nối cơ sở dữ liệu. `git diff --check` đạt cho thay đổi theo dõi và file mới.
+- Fetch và đối chiếu `origin/feature/tv1-auth` tại `72778fe`, `origin/main` tại `8461db3`. Bản vá dựa trên bản xuất TV1 để giữ công việc chưa commit ở workspace TV5. Bàn giao cho TV5 review cùng các consumer TV1–TV4 trước khi tích hợp file dùng chung.
+- Mã tại `6f3d4cd` từ chối role database `RESIDENT` với HTTP 403. `72778fe` đã chuẩn hóa `RESIDENT` thành `ROLE_USER` nhất quán giữa database, JWT và Spring Security. `JwtAuthenticationFilter.java` nay trả 401 cho session có role database thiếu hoặc không hợp lệ, đồng nhất với Bearer. Quyền quản trị và giới hạn hóa đơn vẫn được kiểm tra theo tài khoản hiện hành.
+- `AdminEndpointSecurityIntegrationTest.java` bổ sung 6 ca về đăng nhập cư dân, role không hợp lệ và JWT admin cũ. `NotificationIntegrationTests.java` cập nhật ca thiếu xác thực theo 401 của `HomeSecurity`, giữ kiểm tra 403 cho tài khoản bị giới hạn hóa đơn. `API_CONTRACT.md` ghi mapping và mã trạng thái mới ở trạng thái DRAFT.
+- Maven 3.9.9, Java 17 trên MySQL 8.4 chỉ dùng schema `bluemoon_test`. `mvn -o -B -ntp -Dtest=NotificationIntegrationTests,HouseholdBillingIntegrationTests,PaymentIntegrationTests test` tại `6f3d4cd` tái hiện 11 lỗi 403 trong 44 ca (8 Notification, 2 HouseholdBilling, 1 Payment). `mvn -o -B -ntp test` tại `72778fe` đạt 194/195, ca còn lỗi là kỳ vọng 403 khi thực tế trả 401. Cùng suite sau bản vá đạt 201/201, gồm cả 44 ca thuộc ba lớp trên. `npm.cmd test -- --watchAll=false --runInBand` đạt 89/89.
+- Payment xác minh checkout hóa đơn của tài khoản hợp lệ và từ chối hóa đơn căn hộ khác. Quyền đọc trực tiếp chi tiết căn hộ thuộc INT-R01 và tiếp tục theo dõi riêng. Chưa chạy E2E trình duyệt hoặc xác minh SePay thực tế.
 
-## INT-07 — TV5, 2026-12-11
+### 2026-12-11 — TV1, AUTH security blocker và JWT role consistency — `feature/tv1-auth`
 
-Worktree `target/int-07` ở detached HEAD `8461db3` sau khi fetch `origin/main`, TV4 và TV1. Nhánh chính của workspace `feature/tv5-integration` vẫn ở `6e2251d`, là tổ tiên của baseline mới và thiếu 28 commit. Chênh lệch `6fe7648^..6fe7648` của TV4 đã được áp dụng vào worktree bằng `git apply`, chờ duyệt thao tác tích hợp để giữ thông tin tác giả. TV1 `d467282` và INT-R01 giữ phạm vi bàn giao riêng. Thay đổi E04 và REL-02 vẫn nằm trong workspace gốc như trước.
+- Rà soát controller mapping: bảo vệ `/admin/**`, `/api/admin/**`, `/api/residents/admin/**`, POST `/api/residents/*/update/apartment`, POST `/api/apartments/batch-update-status`, POST `/api/bills/{id}/mark-paid` và DELETE `/api/bills/{id}` bằng `ROLE_ADMIN`. Chuyển matcher `/api/contributions/admin/**` và `/api/contribution-types/admin/**` lên trước matcher `permitAll` tổng quát để loại bỏ shadowing; unauthenticated request trả `401`, USER đã xác thực nhưng thiếu role trả `403`. Các route USER/payment/webhook không thuộc danh sách này được giữ nguyên; restricted-bill allowlist không đổi.
+- `JwtAuthenticationFilter` xác minh JWT, đọc account một lần, chuẩn hóa và đối chiếu role claim với DB; dùng cùng authority đã đối chiếu khi tạo `Authentication`. Bổ sung test role đổi sau khi đối chiếu để chứng minh authority không đổi theo lần đọc DB tiếp theo.
+- Test mục tiêu Security/Auth: **29/29 PASS** (`JwtAuthenticationFilterTest`, `JwtServiceTest`, `CustomUserDetailsServiceTest`, `RoleNormalizationTest`, `AuthControllerTest`, `AdminListApartmentControllerTest`). Bổ sung `AdminEndpointSecurityIntegrationTest` dùng MockMvc và JWT ký thật; chưa chạy được vì thiếu `TEST_DB_URL`, `TEST_DB_USERNAME`, `TEST_DB_PASSWORD` và `APP_JWT_SECRET`.
+- Backend full: **195 tests, 144 pass, 0 failures, 51 errors**. Integration context bị chặn bởi guard `Missing required test environment variable: TEST_DB_URL`; không kết nối hay sửa database. `git diff --check` PASS.
+- Frontend: Jest **13 suites, 12 pass, 1 fail; 89 tests, 88 pass, 1 fail**. `HouseholdManagementModal.test.jsx` có timeout/không tìm thấy option “Cư dân mới”, ngoài phạm vi auth; không sửa fixture hoặc UI. Production build PASS, có warning source map/ESLint sẵn có.
+- Bàn giao **NOT READY – CÒN LỖI**: cần cấu hình test DB/JWT để chạy integration security và full regression; cần xử lý/đánh giá riêng frontend test thất bại. Working tree đã có thay đổi role/JWT/test chưa commit từ trước khi bắt đầu phiên; các thay đổi thuộc phạm vi được giữ lại cùng phần sửa bảo mật trong commit nhiệm vụ.
 
-- **INT-07A.** `NavbarLinksAdmin.js`, nhóm `views/user/payment/` và các test liên quan xử lý link có ID, giữ nguyên trang khi thông báo cũ thiếu định danh, bỏ dữ liệu lỗi thời khi đổi hóa đơn và tải lại sau thanh toán. Tài khoản giới hạn kiểm tra bằng danh sách hóa đơn legacy được phép. Phân quyền checkout hiện có tiếp tục do backend thực thi. Việc kiểm tra quyền đọc trực tiếp ở API chi tiết căn hộ dùng chung cần TV1/TV2 rà soát.
-- **INT-07B.** `AdminContributionStatisticsController.java`, `ContributionStatisticsService.java` và tab `ContributionStatistics.jsx` trong trang hóa đơn bổ sung thống kê theo khoảng kỳ, loại và đợt, kèm danh sách hóa đơn chưa hoàn tất. `AdminPaymentController` và `PaymentService.statistics` đặt thống kê hóa đơn theo hạn nộp và dòng tiền theo ngày giao dịch. `admin/homepage` là trang giới thiệu và chưa gọi API thống kê thanh toán. Kiểm tra dữ liệu nguồn qua các khóa kỳ, đợt, hóa đơn và giao dịch trong [API contract DRAFT](API_CONTRACT.md).
-- **INT-07C.** `FeeCampaignManager.jsx` và test hồi quy sửa việc gợi ý đơn giá theo m² vào trường tổng tiền cố định. Với căn 60 m², fixture xác nhận phí QL theo mức dự phòng 7.000 VNĐ/m² là 420.000 VNĐ và phí DV theo cấu hình mẫu 15.000 VNĐ/m² là 900.000 VNĐ. Các ca hiện có bao phủ tổng tiền cố định, thiếu diện tích, phí tự nguyện, khóa chống trùng và retry phí ban đầu. Đơn giá thực tế tiếp tục theo cấu hình đã duyệt. TV5/TV3 cần quyết định cách rà đợt cũ có dấu hiệu nhập nhầm đơn giá.
-- **Kiểm thử backend.** Maven 3.9.9 offline với `-Dtest=*Test` đạt 117/117. Truy vấn thống kê được Hibernate phân tích và bind tham số theo dialect MySQL khi không cấp kết nối JDBC. Suite `ContributionStatisticsIntegrationTests` đã biên dịch. Full MySQL, xác minh quyền admin qua HTTP/MySQL, UI đầu cuối và SePay thực tế đều **NOT RUN**. Phiên môi trường thiếu `TEST_DB_*` và TV5 chọn tiếp tục với các ca không cần MySQL.
-- **Kiểm thử frontend.** `npm.cmd test -- --watchAll=false --runInBand --silent --testTimeout=20000` đạt 91/91 trên 13 suite. Lượt đầu có ca quản lý hộ chạm timeout 5 giây. Lần chạy lại dùng timeout dòng lệnh và giữ nguyên cấu hình repo.
-- **Build và diff.** `CI=false npm.cmd run build` thành công theo cấu hình workflow, có cảnh báo ESLint và source map. `git diff --check` đạt. Kiểm tra khoảng trắng của các file mới cũng đạt.
-- **Bàn giao.** [Yêu cầu truy vết](REQUIREMENTS_TRACEABILITY.md) và [Product Backlog](PRODUCT_BACKLOG.md) cập nhật cho MH-03, MH-04, MH-05, MH-06 và MH-08. Chỉ tiêu thống kê DRAFT chờ TV3/TV4/TV5 rà soát. Bản triển khai hiện nằm ở worktree riêng, chưa commit/push/merge. Không chạy migration, bật scheduler hay chỉnh dữ liệu phát triển.
+### 2026-12-10 — AUTH-R07/R08/R09, TV1 phối hợp TV5
 
+- Chốt API login: thành công `200` trả JSON `{token}`, sai thông tin `401/AUTH_INVALID_CREDENTIALS`, tài khoản vô hiệu hóa `403/AUTH_ACCOUNT_DISABLED` chỉ sau khi xác minh đúng mật khẩu, lỗi hệ thống `500/AUTH_SYSTEM_ERROR`; role chỉ có `ROLE_ADMIN` và `ROLE_USER`. TV5 còn review contract.
+- Backend: `AuthController` không phân biệt tài khoản không tồn tại với mật khẩu sai, không lộ trạng thái tài khoản vô hiệu hóa, trả JWT trong JSON; `GlobalExceptionHandler` dùng mã/message cố định; `JwtAuthenticationFilter` không gán role `ROLE_LEGACY_BILL_ONLY`.
+- Frontend: kiểm tra `exp` và role trước khi ghi `localStorage`, xóa token hỏng/hết hạn/sai role; `AuthGuard` chặn `ROLE_USER` vào route admin và không redirect lặp.
+- Test: `AuthControllerTest`, `JwtAuthenticationFilterTest` và `GlobalExceptionHandlerTest` PASS với `\.\mvnw.cmd -q '-Dtest=AuthControllerTest,JwtAuthenticationFilterTest,GlobalExceptionHandlerTest' test` (12 tests). Frontend `AuthGuard.test.js` PASS 4/4; `npm.cmd run build` PASS WITH WARNINGS do các warning ESLint có sẵn. `git diff --check` PASS.
+- Còn chờ: TV1 rà diff cuối; TV5 review `API_CONTRACT.md`, test tích hợp và xác nhận tương thích các consumer login.
 ## INT-MIGRATION-02F — TV5, 2026-12-09
 
 **APPROVED FOR COMMIT & PUSH** trên `feature/tv3-billing`. TV5 review tĩnh độc lập script SQL, runbook và nhật ký. Codex thực thi và bàn giao bằng chứng PASS RUNTIME của 02E trên MySQL 8.4.13, schema thử `bluemoon_test_migration_02e`. Phê duyệt này áp dụng cho commit và push ba file đã review. Migration vẫn **DRAFT** cho triển khai database thực tế. Mọi lần thực thi ở môi trường khác cần phê duyệt riêng. [Phạm vi nghiệm thu](members/tv3/migrations/DRAFT-bills-status-and-fee-catalog-runbook.md#int-migration-02f--phạm-vi-nghiệm-thu).
@@ -154,6 +157,19 @@ Tổng nghiệm thu trình duyệt **10 PASS, 1 PARTIAL, 1 BLOCKED**.
 - `HouseholdService.statusFor` tại `a9a7fb7` có thể ánh xạ `occupancyType = null` của hộ đang cư trú thành `OCCUPIED`. TV2 xác nhận cách xử lý dữ liệu legacy trước khi dùng trạng thái này trong tích hợp phí.
 - `docs/members/tv2/DECISIONS.md` còn một mục chờ xác nhận dùng khóa cũ theo `householdId`. TV2 đối chiếu và đồng bộ mục đó với `TRANS-07` và `APT-02`, dùng `apartmentId + period + feeCode`.
 
+### 2026-12-09 — BM-01/BM-04, TV1 phối hợp TV5
+
+TV5 đã đồng ý quy ước log an toàn cho chức năng đăng nhập trên Frontend và Backend: không ghi username, password, request body, token/JWT, Authorization header, raw response hoặc parsed response chứa thông tin xác thực. Đã sửa handler đăng nhập và Axios interceptor để không ghi các dữ liệu này.
+
+Đã thống nhất đăng nhập sai trả HTTP 401 với JSON `code=AUTH_INVALID_CREDENTIALS` và thông báo chung `Invalid username or password`; Frontend hiển thị `Username or password is incorrect.`. Đã sửa `AuthController`, `GlobalExceptionHandler`, `FrontEnd/src/views/auth/signIn/index.jsx` và `FrontEnd/src/services/apiConfig.js`.
+
+Kiểm tra: Frontend production build PASS WITH WARNINGS (warning có sẵn ngoài phạm vi); Backend compile PASS; login đúng HTTP 200 và có JWT; login sai HTTP 401, đúng mã/thông báo, không echo credentials/token. `git diff --check` PASS. Backend test suite chưa chạy hết do thiếu `TEST_DB_URL`, kết quả môi trường: 41 tests, 0 failures, 25 errors khi khởi tạo context.
+
+### 2026-12-10 — TV1-F05/F06 và regression auth
+
+- Sửa `UserModal` để validation không gọi `trim()` trên giá trị thiếu; chuẩn hóa lỗi runtime của đăng ký thành JSON `AUTH_REGISTRATION_FAILED` với thông báo chung, không trả chi tiết exception. Form đăng ký cũng không ghi request/response nhạy cảm ra console.
+- Frontend regression: `npm.cmd test -- --watchAll=false` đạt **21/21 PASS**; `npm.cmd run build` đạt **PASS WITH WARNINGS** với cảnh báo có sẵn ngoài phạm vi thay đổi. `git diff --check` đạt PASS.
+- Regression runtime login sai và Backend suite chưa chạy được trong môi trường này vì MySQL `127.0.0.1:3306` chưa hoạt động và chưa có cấu hình `TEST_DB_*`; Backend compile chưa hoàn tất do Maven phải tải dependency mới.
 | 2026-12-07 | BILL-02 / T05, TV3 | Sau merge main (df55c67), khóa số căn khi sửa bill để giữ lịch sử phát hành; cập nhật tiền/hạn không ghi đè trạng thái thanh toán. Hai API xóa cùng gỡ liên kết căn hộ. Kiểm tra bằng MockMvc và MySQL thử riêng: `mvn test` đạt 29/29, gồm hai ca CRUD theo hai đường xóa. `npm.cmd run build` thành công. T06 và việc tự sinh phí theo hộ vẫn DRAFT, chờ chốt kỳ và nguồn xác nhận thuê. |
 
 ## Cách cập nhật
@@ -220,3 +236,47 @@ Mỗi mục mới ghi ngày, mã công việc, chủ trì, thay đổi chính, t
 - Hoàn thiện gửi yêu cầu đổi chủ hộ trong hồ sơ cư dân qua POST hiện có. TV5 duyệt GET chỉ đọc để lấy householdId theo thành viên hiện tại của tài khoản. Bỏ logging xác thực trong Axios, giữ cách gắn token và xử lý HTTP 401.
 - Chọn lịch sử cư trú liền trước theo cư dân và ngày bắt đầu. Reset phiên modal theo căn hộ, bỏ phản hồi cũ và tải lại dữ liệu sau lưu. INT-R01 tiếp tục chờ tích hợp TV1.
 - Frontend Jest 76/76, production build thành công với cảnh báo ESLint hiện hữu, unit test HouseholdHeadChangeRequestService 6/6 offline. Diff sạch. Chưa chạy E2E có database hay thao tác Git lên nhánh.
+
+## Hồ sơ lịch sử INT-07 tại `d86263c`
+
+Các mục sau ghi trạng thái ở mốc INT-07. Bằng chứng mới nằm ở FINAL-01A và FINAL-01B.
+
+### INT-07-FIX — TV5, 2026-12-11
+
+- Đóng blocker quyền đọc chi tiết căn hộ. `UserApartmentDetailController` dùng tài khoản xác thực và truy vấn thành viên Household hiện hành. Phản hồi lọc hóa đơn theo phạm vi căn hộ/hộ và loại dữ liệu của hộ cũ. Quyền admin và chính sách chỉ đọc hóa đơn legacy của tài khoản giới hạn giữ nguyên. Trang thanh toán lấy căn hộ hiện hành từ backend khi mở thông báo, kể cả khi danh sách căn hộ trên hồ sơ còn dữ liệu cũ.
+- Rà các API đọc dùng trực tiếp trong thanh toán. `/api/user/legacy-bills` có giới hạn theo tài khoản và snapshot hóa đơn chưa trả. Lịch sử và chi tiết giao dịch lấy theo snapshot đại diện ở `PaymentService`. `/api/admin/fee-statistics` yêu cầu `ROLE_ADMIN`. Không đổi JWT filter hay phạm vi INT-R01.
+- Ca quyền đọc ở MockMvc tái hiện `200` trước sửa và trả `403` sau sửa. Maven offline chạy `UserApartmentDetailControllerTest,JwtAuthenticationFilterTest,PaymentServiceTest` đạt 32/32. Jest chạy `PaymentHistory.test.jsx`, `PaymentModal.test.js`, `ColumnsTable.test.js` và `NotificationInbox.test.js` đạt 39/39. MySQL cục bộ, E2E và SePay thực tế **NOT RUN**.
+- Bản giao dùng lịch sử của main `8461db3` và merge commit gốc TV4 `6fe7648` trong worktree tách biệt. Workspace gốc tiếp tục giữ E04 và REL-02 để TV5 xử lý riêng.
+
+### INT-07-FINAL — TV5, 2026-12-11
+
+- TV5 chốt chỉ tiêu theo tập hộ khác nhau có hóa đơn còn hiệu lực. Hộ đã đóng phải hoàn tất mọi hóa đơn còn hiệu lực trong dòng. Hóa đơn thiếu định danh hộ không tăng số hộ. Bổ sung `outstanding = receivable - collected` vào DTO và bảng thống kê. Truy vấn đợt tự nguyện lọc rõ loại hóa đơn `CONTRIBUTION`. Dữ liệu lịch sử và đơn giá đã lưu không bị chỉnh.
+- **FIX REQUIRED trước khi push.** Rà mã tại baseline `8461db3` xác nhận API mới `/api/admin/fee-statistics` đi qua matcher `ROLE_ADMIN`. API dùng chung `/api/user/apartment-detail` chỉ yêu cầu xác thực, và controller trả hóa đơn theo căn hộ yêu cầu mà chưa đối chiếu phạm vi cư dân. TV1/TV2 cần phối hợp rà chính sách cấp quyền đọc. Giữ nguyên phạm vi TV1-FINAL và INT-R01.
+- Đã fetch `origin/main` (`8461db3`), `origin/feature/tv4-payment` (`6fe7648`) và `origin/feature/tv5-integration` (`ee3a780`). Nhánh TV5 local vẫn ở `6e2251d`. Lưu bản triển khai trong worktree `target/int-07` để review. Chưa tích hợp vào nhánh TV5, commit hoặc push do blocker. E04 và REL-02 vẫn ở workspace gốc.
+- MySQL regression, E2E và SePay thực tế **NOT RUN**. Không sửa database, chạy migration hoặc bật scheduler.
+- Hai test backend bị ảnh hưởng và test frontend thống kê đều PASS. Hibernate phân tích và bind tham số cho ba truy vấn JPQL theo dialect MySQL khi không kết nối cơ sở dữ liệu. `git diff --check` đạt cho thay đổi theo dõi và file mới.
+
+### INT-07 — TV5, 2026-12-11
+
+Worktree `target/int-07` ở detached HEAD `8461db3` sau khi fetch `origin/main`, TV4 và TV1. Nhánh chính của workspace `feature/tv5-integration` vẫn ở `6e2251d`, là tổ tiên của baseline mới và thiếu 28 commit. Chênh lệch `6fe7648^..6fe7648` của TV4 đã được áp dụng vào worktree bằng `git apply`, chờ duyệt thao tác tích hợp để giữ thông tin tác giả. TV1 `d467282` và INT-R01 giữ phạm vi bàn giao riêng. Thay đổi E04 và REL-02 vẫn nằm trong workspace gốc như trước.
+
+- **INT-07A.** `NavbarLinksAdmin.js`, nhóm `views/user/payment/` và các test liên quan xử lý link có ID, giữ nguyên trang khi thông báo cũ thiếu định danh, bỏ dữ liệu lỗi thời khi đổi hóa đơn và tải lại sau thanh toán. Tài khoản giới hạn kiểm tra bằng danh sách hóa đơn legacy được phép. Phân quyền checkout hiện có tiếp tục do backend thực thi. Việc kiểm tra quyền đọc trực tiếp ở API chi tiết căn hộ dùng chung cần TV1/TV2 rà soát.
+- **INT-07B.** `AdminContributionStatisticsController.java`, `ContributionStatisticsService.java` và tab `ContributionStatistics.jsx` trong trang hóa đơn bổ sung thống kê theo khoảng kỳ, loại và đợt, kèm danh sách hóa đơn chưa hoàn tất. `AdminPaymentController` và `PaymentService.statistics` đặt thống kê hóa đơn theo hạn nộp và dòng tiền theo ngày giao dịch. `admin/homepage` là trang giới thiệu và chưa gọi API thống kê thanh toán. Kiểm tra dữ liệu nguồn qua các khóa kỳ, đợt, hóa đơn và giao dịch trong [API contract DRAFT](API_CONTRACT.md).
+- **INT-07C.** `FeeCampaignManager.jsx` và test hồi quy sửa việc gợi ý đơn giá theo m² vào trường tổng tiền cố định. Với căn 60 m², fixture xác nhận phí QL theo mức dự phòng 7.000 VNĐ/m² là 420.000 VNĐ và phí DV theo cấu hình mẫu 15.000 VNĐ/m² là 900.000 VNĐ. Các ca hiện có bao phủ tổng tiền cố định, thiếu diện tích, phí tự nguyện, khóa chống trùng và retry phí ban đầu. Đơn giá thực tế tiếp tục theo cấu hình đã duyệt. TV5/TV3 cần quyết định cách rà đợt cũ có dấu hiệu nhập nhầm đơn giá.
+- **Kiểm thử backend.** Maven 3.9.9 offline với `-Dtest=*Test` đạt 117/117. Truy vấn thống kê được Hibernate phân tích và bind tham số theo dialect MySQL khi không cấp kết nối JDBC. Suite `ContributionStatisticsIntegrationTests` đã biên dịch. Full MySQL, xác minh quyền admin qua HTTP/MySQL, UI đầu cuối và SePay thực tế đều **NOT RUN**. Phiên môi trường thiếu `TEST_DB_*` và TV5 chọn tiếp tục với các ca không cần MySQL.
+- **Kiểm thử frontend.** `npm.cmd test -- --watchAll=false --runInBand --silent --testTimeout=20000` đạt 91/91 trên 13 suite. Lượt đầu có ca quản lý hộ chạm timeout 5 giây. Lần chạy lại dùng timeout dòng lệnh và giữ nguyên cấu hình repo.
+- **Build và diff.** `CI=false npm.cmd run build` thành công theo cấu hình workflow, có cảnh báo ESLint và source map. `git diff --check` đạt. Kiểm tra khoảng trắng của các file mới cũng đạt.
+- **Bàn giao.** [Yêu cầu truy vết](REQUIREMENTS_TRACEABILITY.md) và [Product Backlog](PRODUCT_BACKLOG.md) cập nhật cho MH-03, MH-04, MH-05, MH-06 và MH-08. Chỉ tiêu thống kê DRAFT chờ TV3/TV4/TV5 rà soát. Bản triển khai hiện nằm ở worktree riêng, chưa commit/push/merge. Không chạy migration, bật scheduler hay chỉnh dữ liệu phát triển.
+
+### 2026-12-12 — FINAL-01B, TV5 — bàn giao ứng viên tích hợp
+
+- Dùng `d86263c` làm cha để giữ lịch sử nhánh TV5 và dựng nội dung từ main `ba132f9` cộng bản vá FINAL-01A đã duyệt. Cả 25 blob khớp ứng viên trước khi cập nhật nhật ký và backlog. Giữ năm file local đang làm dở theo SHA-256.
+- Dùng lại bằng chứng mục tiêu Backend 112/112, nhóm căn hộ/auth chạy lại 15/15, Frontend 59/59 và smoke HTTP 9/9. Mã nguồn, test, cấu hình và contract giữ nội dung đã kiểm thử. Soát `git diff --check` trước khi bàn giao PR.
+- Backlog ghi nhận phạm vi đã kiểm thử của điều hướng thông báo và thống kê. AUD-01/02/03 tiếp tục OPEN, gồm kiểm soát các đường đọc legacy và bootstrap admin. API danh sách căn với dữ liệu thiếu `type` và các mục contract DRAFT tiếp tục theo dõi.
+
+### 2026-12-11 — FINAL-01A, TV5 — ứng viên tích hợp chọn lọc
+
+- Dựng worktree cô lập từ main `ba132f9` theo ma trận FINAL-AUDIT-LOCAL-01. Tích hợp delta TV4/TV5 về chi tiết căn hộ, payment/notification, thống kê khoản thu và test. Giữ các file xác thực/phân quyền TV1 cùng mã nghiệp vụ TV2–TV3 ở baseline. Năm file local đang làm dở giữ nguyên SHA-256.
+- `UserApartmentDetailController` lọc hộ/căn theo membership còn hiệu lực và gỡ Hibernate proxy khi tạo phản hồi. Hồ sơ cư dân dùng cùng API với payment. Payment xử lý link đích, làm mới sau checkout và báo từ chối quyền cả trên trang danh sách. `API_CONTRACT.md` ghi các consumer, mã HTTP và chỉ tiêu thống kê ở trạng thái DRAFT cho owner rà.
+- Maven mục tiêu trên MySQL test đạt 112/112; sau sửa tuần tự hóa, ba lớp căn hộ/xác thực đạt 15/15 và đóng gói JAR thành công. Jest theo 9 suite đạt 59/59; riêng hồ sơ chạy lại 2/2 sau chỉnh cách nạp modal. Hai ca timeout đợt phí qua khi chạy riêng với kỳ vọng giữ nguyên.
+- Smoke HTTP trên JAR cuối đạt 9/9. Màn quản lý căn hộ gọi `GET /api/apartments/list` và nhận 200 với fixture hợp lệ. Cư dân thường nhận 403 tại `GET /api/user/legacy-bills`, dành cho tài khoản có quyền giới hạn. Rà quyền đọc legacy, bootstrap admin và dữ liệu căn thiếu `type` tại FINAL-02. Chưa chạy SePay thực tế hoặc nâng schema legacy.

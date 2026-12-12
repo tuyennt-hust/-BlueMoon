@@ -1,181 +1,85 @@
 import { Box, Text, VStack, HStack, IconButton, useColorModeValue } from "@chakra-ui/react";
 import { MdPeople, MdInfo, MdReceipt } from "react-icons/md";
 import Card from "components/card/Card.js";
-import { useEffect, useState } from "react";
-import UserListModal from './UserListModal';
-import BillListModal from './BillListModal';
-import AppartmentModal from "./ApartmentDetailModal";
-const API_BASE_URL = process.env.REACT_APP_API_BASE_URL;
+import { useCallback, useEffect, useRef, useState } from "react";
+import { API_BASE_URL } from "services/apiConfig";
+import UserListModal from "./UserListModal";
+import BillListModal from "./BillListModal";
+import ApartmentDetailModal from "./ApartmentDetailModal";
+
+const detailErrors = {
+  401: "Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.",
+  403: "Bạn chưa có căn hộ được cấp quyền xem.",
+};
+
 const ApartmentList = () => {
-  const [apartmentNumbers, setApartmentNumbers] = useState([]);
-  const [residents, setResidents] = useState([]);
-  const [isUserListOpen, setUserListOpen] = useState(false);
+  const [detail, setDetail] = useState(null);
+  const [error, setError] = useState("");
+  const [activeView, setActiveView] = useState(null);
+  const pending = useRef(null);
+  const textColor = useColorModeValue("secondaryGray.900", "white");
+  const bgColor = useColorModeValue("gray.100", "gray.700");
 
-  const [bills, setBills] = useState([]);
-  const [isBillsListOpen, setBillsListOpen] = useState(false);
-
-  const [details, setDetails] = useState({
-           apartmentNumber: '', 
-           roomNumber: '', 
-           floor: '' , 
-           area: '', 
-           dateCreated: '',
-        });
-  const [isApartmentOpen, setApartmentOpen] = useState(false);
-
-  useEffect(() => {
-    const fetchUserData = async () => {
-      try {
-        console.log('Đang fetch');
-        const token = localStorage.getItem("token");
-        const response = await fetch(`${API_BASE_URL}/api/user/home`, {
-          method: "GET",
-          headers: {
-            "Authorization": `Bearer ${token}`,
-            "Content-Type": "application/json"
-          }
-        });
-        const rawData = await response.json();
-        console.log('rawData = ', rawData);
-        setApartmentNumbers(rawData.resident?.apartmentNumbers || []);
-      } catch (error) {
-        console.error("Error fetching user data:", error);
-      }
-    };
-
-    fetchUserData();
+  const loadCurrentApartment = useCallback(async () => {
+    pending.current?.abort();
+    const controller = new AbortController();
+    pending.current = controller;
+    setError("");
+    try {
+      const token = localStorage.getItem("token");
+      if (!token) throw new Error(detailErrors[401]);
+      const response = await fetch(`${API_BASE_URL}/user/apartment-detail`, {
+        headers: { Authorization: `Bearer ${token}` },
+        signal: controller.signal,
+      });
+      if (!response.ok) throw new Error(detailErrors[response.status] || "Không tải được căn hộ. Vui lòng thử lại.");
+      const data = await response.json();
+      if (controller.signal.aborted) return false;
+      setDetail(data);
+      return true;
+    } catch (requestError) {
+      if (controller.signal.aborted) return false;
+      setDetail(null);
+      setActiveView(null);
+      setError(Object.values(detailErrors).includes(requestError.message)
+        ? requestError.message : "Không tải được căn hộ. Vui lòng thử lại.");
+      return false;
+    }
   }, []);
 
-  const handleViewResidents = async (apartmentNumber) => {
-    try {
-      const token = localStorage.getItem("token");
-      const response = await fetch(`${API_BASE_URL}/api/user/apartment-detail?apartmentNumber=${apartmentNumber}`, {
-        method: "GET",
-        headers: {
-          "Authorization": `Bearer ${token}`,
-          "Content-Type": "application/json"
-        }
-      });
-      const data = await response.json();
-      setResidents(data.residents);
-      setUserListOpen(true)
-      console.log(`Residents for ${apartmentNumber}:`, data.residents);
-    } catch (error) {
-      console.error("Error fetching residents:", error);
-    }
-  };
+  useEffect(() => {
+    loadCurrentApartment();
+    return () => pending.current?.abort();
+  }, [loadCurrentApartment]);
 
-  const handleViewApartment = async (apartmentNumber) => {
-    try {
-      console.log("newnew")
-      const token = localStorage.getItem("token");
-      const response = await fetch(`${API_BASE_URL}/api/user/apartment-detail?apartmentNumber=${apartmentNumber}`, {
-        method: "GET",
-        headers: {
-          "Authorization": `Bearer ${token}`,
-          "Content-Type": "application/json"
-        }
-      });
-      const data = await response.json();
-      console.log('this' , data.apartment)
-      setDetails(data.apartment);
-      setApartmentOpen(true)
-      console.log(`Residents for ${apartmentNumber}:`, data.apartment);
-    } catch (error) {
-      console.error("Error fetching residents:", error);
-    }
+  const openView = async (view) => {
+    if (await loadCurrentApartment()) setActiveView(view);
   };
-
-  const handleViewBill = async (apartmentNumber) => {
-    try {
-      const token = localStorage.getItem("token");
-      const response = await fetch(`${API_BASE_URL}/api/user/apartment-detail?apartmentNumber=${apartmentNumber}`, {
-        method: "GET",
-        headers: {
-          "Authorization": `Bearer ${token}`,
-          "Content-Type": "application/json"
-        }
-      });
-      const data = await response.json();
-      setBills(data.bills);
-      setBillsListOpen(true)
-      console.log(`Residents for ${apartmentNumber}:`, data.bills);
-    } catch (error) {
-      console.error("Error fetching residents:", error);
-    }
-  };
-
-  const textColorPrimary = useColorModeValue("secondaryGray.900", "white");
-  const textColorSecondary = "gray.400";
-  const bgColor = useColorModeValue("gray.100", "gray.700");
+  const closeView = () => setActiveView(null);
 
   return (
     <Card mb={{ base: "0px", "2xl": "20px" }}>
-      <Text
-        color={textColorPrimary}
-        fontWeight="bold"
-        fontSize="2xl"
-        mt="10px"
-        mb="4px"
-      >
-        Your Apartments
-      </Text>
+      <Text color={textColor} fontWeight="bold" fontSize="2xl" mt="10px" mb="4px">Your Apartments</Text>
       <VStack align="start" spacing={3} width="full">
-        {apartmentNumbers.map((number, index) => (
-          <Box
-            key={index}
-            display="flex"
-            alignItems="center"
-            justifyContent="space-between"
-            width="full"
-            p={3}
-            borderRadius="md"
-            bg={bgColor}
-          >
-            <Text color={textColorPrimary} fontSize="md" fontWeight="medium">
-              Apartment: {number}
+        {error && <Text role="alert" color="red.500">{error}</Text>}
+        {detail?.apartment && (
+          <Box display="flex" alignItems="center" justifyContent="space-between" width="full" p={3} borderRadius="md" bg={bgColor}>
+            <Text color={textColor} fontSize="md" fontWeight="medium">
+              Apartment: {detail.apartment.apartmentNumber}
             </Text>
             <HStack spacing={2}>
-              <IconButton
-                aria-label="View Residents"
-                icon={<MdPeople />}
-                size="sm"
-                colorScheme="blue"
-                onClick={() => handleViewResidents(number)}
-              />
-              <IconButton
-                aria-label="View Details"
-                icon={<MdInfo />}
-                size="sm"
-                colorScheme="green"
-                onClick={() => handleViewApartment(number)}
-              />
-              <IconButton
-                aria-label="View Bills"
-                icon={<MdReceipt />}
-                size="sm"
-                colorScheme="red"
-                onClick={() => handleViewBill(number)}
-              />
+              <IconButton aria-label="View Residents" icon={<MdPeople />} size="sm" colorScheme="blue" onClick={() => openView("residents")} />
+              <IconButton aria-label="View Details" icon={<MdInfo />} size="sm" colorScheme="green" onClick={() => openView("apartment")} />
+              <IconButton aria-label="View Bills" icon={<MdReceipt />} size="sm" colorScheme="red" onClick={() => openView("bills")} />
             </HStack>
           </Box>
-        ))}
+        )}
       </VStack>
-            <UserListModal
-              isOpen={isUserListOpen}
-              onClose={() => setUserListOpen(false)}
-              users={residents}
-            />
-            <BillListModal
-              isOpen={isBillsListOpen}
-              onClose={() => setBillsListOpen(false)}
-              users={bills}
-            />
-            <AppartmentModal
-              isOpen={isApartmentOpen}
-              onClose={() => setApartmentOpen(false)}
-              userData={details?.apartmentNumber ? details : { apartmentNumber: '', roomNumber: '', floor: '', area: '', dateCreated: '' }}
-            />
+      <UserListModal isOpen={activeView === "residents"} onClose={closeView} users={detail?.residents ?? []} />
+      <BillListModal isOpen={activeView === "bills"} onClose={closeView} users={detail?.bills ?? []} />
+      {activeView === "apartment" && detail?.apartment && (
+        <ApartmentDetailModal isOpen onClose={closeView} userData={detail.apartment} />
+      )}
     </Card>
   );
 };

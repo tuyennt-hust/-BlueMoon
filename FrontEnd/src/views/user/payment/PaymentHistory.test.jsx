@@ -231,4 +231,12 @@ describe('payment history', () => {
     expect(await screen.findByText('Bạn không có quyền truy cập hóa đơn này.')).toBeInTheDocument();
     expect(axios.get).not.toHaveBeenCalledWith(expect.stringContaining('/api/payments/history'), expect.anything());
   });
+
+  it('shows a permission error in list view when both resident and restricted access are denied', async () => {
+    axios.get.mockRejectedValue({ response: { status: 403 } });
+    renderPaymentPage();
+
+    expect(await screen.findByText('Bạn không có quyền truy cập hóa đơn này.')).toBeInTheDocument();
+    expect(screen.queryByText('Lịch sử giao dịch')).not.toBeInTheDocument();
+  });
 });

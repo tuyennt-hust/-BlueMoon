@@ -19,8 +19,10 @@ import org.springframework.security.core.context.SecurityContextHolder;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import java.util.List;
@@ -41,6 +43,7 @@ class JwtAuthenticationFilterTest {
     void restrictedAccountCanReachLegacyBillsAndSpecificBillCheckoutRoutes() throws Exception {
         User user = restrictedUser();
         when(jwtService.extractUsername("token")).thenReturn("resident");
+        when(jwtService.extractRole("token")).thenReturn("ROLE_USER");
         when(userRepository.findByName("resident")).thenReturn(user);
         when(billRepository.existsByRepresentativeResidentIdAtIssueAndStatus(12L, BillStatus.UNPAID))
                 .thenReturn(true);
@@ -52,7 +55,7 @@ class JwtAuthenticationFilterTest {
 
         assertEquals(200, response.getStatus());
         assertTrue(SecurityContextHolder.getContext().getAuthentication().getAuthorities().stream()
-                .anyMatch(authority -> "ROLE_LEGACY_BILL_ONLY".equals(authority.getAuthority())));
+                .anyMatch(authority -> "ROLE_USER".equals(authority.getAuthority())));
         verify(filterChain).doFilter(request, response);
 
         SecurityContextHolder.clearContext();
@@ -63,7 +66,7 @@ class JwtAuthenticationFilterTest {
 
         assertEquals(200, checkoutResponse.getStatus());
         assertTrue(SecurityContextHolder.getContext().getAuthentication().getAuthorities().stream()
-                .anyMatch(authority -> "ROLE_LEGACY_BILL_ONLY".equals(authority.getAuthority())));
+                .anyMatch(authority -> "ROLE_USER".equals(authority.getAuthority())));
         verify(filterChain).doFilter(checkout, checkoutResponse);
     }
 
@@ -71,6 +74,7 @@ class JwtAuthenticationFilterTest {
     void restrictedAccountCannotReachOtherPaymentEndpointsOrMalformedCheckoutPaths() throws Exception {
         User user = restrictedUser();
         when(jwtService.extractUsername("token")).thenReturn("resident");
+        when(jwtService.extractRole("token")).thenReturn("ROLE_USER");
         when(userRepository.findByName("resident")).thenReturn(user);
         when(billRepository.existsByRepresentativeResidentIdAtIssueAndStatus(12L, BillStatus.UNPAID))
                 .thenReturn(true);
@@ -90,20 +94,27 @@ class JwtAuthenticationFilterTest {
     }
 
     @Test
-    void restrictedAccountCannotReadGeneralResidentOrBillRoutes() throws Exception {
+    void restrictedAccountCannotReadHouseholdOrGeneralResidentAndBillRoutes() throws Exception {
         User user = restrictedUser();
         when(jwtService.extractUsername("token")).thenReturn("resident");
+        when(jwtService.extractRole("token")).thenReturn("ROLE_USER");
         when(userRepository.findByName("resident")).thenReturn(user);
         when(billRepository.existsByRepresentativeResidentIdAtIssueAndStatus(12L, BillStatus.UNPAID))
                 .thenReturn(true);
 
-        MockHttpServletRequest request = request("GET", "/api/bills/list");
-        MockHttpServletResponse response = new MockHttpServletResponse();
-        new JwtAuthenticationFilter(jwtService, userRepository, billRepository)
-                .doFilter(request, response, filterChain);
+        for (MockHttpServletRequest request : List.of(
+                request("GET", "/api/bills/list"),
+                request("GET", "/api/user/households/head-change-eligibility"),
+                request("POST", "/api/user/households/21/head-change-requests"),
+                request("PUT", "/api/admin/household-members/12/status"))) {
+            SecurityContextHolder.clearContext();
+            MockHttpServletResponse response = new MockHttpServletResponse();
+            new JwtAuthenticationFilter(jwtService, userRepository, billRepository)
+                    .doFilter(request, response, filterChain);
 
-        assertEquals(403, response.getStatus());
-        verify(filterChain, never()).doFilter(request, response);
+            assertEquals(403, response.getStatus(), request.getMethod() + " " + request.getServletPath());
+            verify(filterChain, never()).doFilter(request, response);
+        }
     }
 
     @Test
@@ -129,6 +140,7 @@ class JwtAuthenticationFilterTest {
     void restrictedAccountIsDisabledWhenItsLastUnpaidBillIsPaid() throws Exception {
         User user = restrictedUser();
         when(jwtService.extractUsername("token")).thenReturn("resident");
+        when(jwtService.extractRole("token")).thenReturn("ROLE_USER");
         when(userRepository.findByName("resident")).thenReturn(user);
         when(billRepository.existsByRepresentativeResidentIdAtIssueAndStatus(12L, BillStatus.UNPAID))
                 .thenReturn(false);
@@ -145,9 +157,114 @@ class JwtAuthenticationFilterTest {
         verify(filterChain, never()).doFilter(request, response);
     }
 
+    @Test
+    void legacyResidentRoleIsGrantedOnlyUserAuthority() throws Exception {
+        User user = restrictedUser();
+        user.setResidentAccessRestricted(false);
+        user.setRole("ROLE_RESIDENT");
+        when(jwtService.extractUsername("token")).thenReturn("resident");
+        when(jwtService.extractRole("token")).thenReturn("ROLE_USER");
+        when(userRepository.findByName("resident")).thenReturn(user);
+
+        MockHttpServletRequest request = request("GET", "/api/notifications");
+        MockHttpServletResponse response = new MockHttpServletResponse();
+        new JwtAuthenticationFilter(jwtService, userRepository, billRepository)
+                .doFilter(request, response, filterChain);
+
+        assertEquals(200, response.getStatus());
+        assertEquals("ROLE_USER", SecurityContextHolder.getContext().getAuthentication()
+                .getAuthorities().iterator().next().getAuthority());
+    }
+
+    @Test
+    void canonicalUserAndAdminClaimsGrantOnlyTheirDatabaseAuthority() throws Exception {
+        for (String[] roles : List.of(new String[]{"USER", "ROLE_USER"},
+                new String[]{"ADMIN", "ROLE_ADMIN"})) {
+            SecurityContextHolder.clearContext();
+            User user = restrictedUser();
+            user.setResidentAccessRestricted(false);
+            user.setRole(roles[0]);
+            when(jwtService.extractUsername("token")).thenReturn("resident");
+            when(jwtService.extractRole("token")).thenReturn(roles[1]);
+            when(userRepository.findByName("resident")).thenReturn(user);
+
+            MockHttpServletRequest request = request("GET", "/api/test");
+            MockHttpServletResponse response = new MockHttpServletResponse();
+            new JwtAuthenticationFilter(jwtService, userRepository, billRepository)
+                    .doFilter(request, response, filterChain);
+            assertEquals(200, response.getStatus());
+            assertEquals(roles[1], SecurityContextHolder.getContext().getAuthentication()
+                    .getAuthorities().iterator().next().getAuthority());
+        }
+    }
+
+    @Test
+    void tokenRoleMustMatchDatabaseRoleInBothDirections() throws Exception {
+        for (String[] roles : List.of(new String[]{"USER", "ROLE_ADMIN"}, new String[]{"ADMIN", "ROLE_USER"})) {
+            SecurityContextHolder.clearContext();
+            User user = restrictedUser();
+            user.setResidentAccessRestricted(false);
+            user.setRole(roles[0]);
+            when(jwtService.extractUsername("token")).thenReturn("resident");
+            when(jwtService.extractRole("token")).thenReturn(roles[1]);
+            when(userRepository.findByName("resident")).thenReturn(user);
+
+            MockHttpServletResponse response = new MockHttpServletResponse();
+            new JwtAuthenticationFilter(jwtService, userRepository, billRepository)
+                    .doFilter(request("GET", "/api/admin/users"), response, filterChain);
+            assertEquals(401, response.getStatus());
+            assertNull(SecurityContextHolder.getContext().getAuthentication());
+        }
+        verify(filterChain, never()).doFilter(org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any());
+    }
+
+    @Test
+    void nullBlankAndInvalidDatabaseRolesAreRejected() throws Exception {
+        for (String role : java.util.Arrays.asList(null, "", "   ", "SUPERUSER")) {
+            SecurityContextHolder.clearContext();
+            User user = restrictedUser();
+            user.setResidentAccessRestricted(false);
+            user.setRole(role);
+            when(jwtService.extractUsername("token")).thenReturn("resident");
+            when(jwtService.extractRole("token")).thenReturn("ROLE_USER");
+            when(userRepository.findByName("resident")).thenReturn(user);
+
+            MockHttpServletResponse response = new MockHttpServletResponse();
+            new JwtAuthenticationFilter(jwtService, userRepository, billRepository)
+                    .doFilter(request("GET", "/api/notifications"), response, filterChain);
+            assertEquals(401, response.getStatus());
+            assertNull(SecurityContextHolder.getContext().getAuthentication());
+        }
+        verify(filterChain, never()).doFilter(org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any());
+    }
+
+    @Test
+    void roleChangedAfterJwtComparisonCannotChangeGrantedAuthority() throws Exception {
+        User user = restrictedUser();
+        user.setRole("USER");
+        when(jwtService.extractUsername("token")).thenReturn("resident");
+        when(jwtService.extractRole("token")).thenReturn("ROLE_USER");
+        when(userRepository.findByName("resident")).thenReturn(user);
+        when(billRepository.existsByRepresentativeResidentIdAtIssueAndStatus(12L, BillStatus.UNPAID))
+                .thenAnswer(invocation -> {
+                    user.setRole("ADMIN"); // Mô phỏng thay đổi DB sau khi role đã được đối chiếu với JWT.
+                    return true;
+                });
+
+        MockHttpServletResponse response = new MockHttpServletResponse();
+        new JwtAuthenticationFilter(jwtService, userRepository, billRepository)
+                .doFilter(request("GET", "/api/user/legacy-bills"), response, filterChain);
+
+        assertEquals(200, response.getStatus());
+        assertEquals("ROLE_USER", SecurityContextHolder.getContext().getAuthentication()
+                .getAuthorities().iterator().next().getAuthority());
+        verify(userRepository, times(1)).findByName("resident");
+    }
+
     private static User restrictedUser() {
         User user = new User();
         user.setName("resident");
+        user.setRole("RESIDENT");
         user.setResidentId(12L);
         user.setActivation(true);
         user.setResidentAccessRestricted(true);

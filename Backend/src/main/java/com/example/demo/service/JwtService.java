@@ -9,6 +9,7 @@ import javax.crypto.SecretKey;
 
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
+import com.example.demo.enums.Role;
 
 import io.jsonwebtoken.Claims;
 import io.jsonwebtoken.Jwts;
@@ -27,9 +28,9 @@ public class JwtService {
     }
 
     public String generateToken(String username, String role) {
+        String normalizedRole = Role.normalizeAuthority(role);
         Map<String, Object> claims = new HashMap<>();
-        claims.put("role", role);  // Thêm role vào claims
-        System.out.println(" Generating token for user: " + username + " with roles: " + role);
+        claims.put("role", normalizedRole);
         return Jwts.builder()
                 .claims(claims)
                 .subject(username)
@@ -44,7 +45,8 @@ public class JwtService {
     }
 
     public String extractRole(String token) {
-        return extractClaim(token, claims -> claims.get("role", String.class));
+        String role = extractClaim(token, claims -> claims.get("role", String.class));
+        return Role.normalizeAuthority(role);
     }
 
     public <T> T extractClaim(String token, Function<Claims, T> claimsResolver) {

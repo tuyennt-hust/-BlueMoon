@@ -114,10 +114,6 @@ function SignUp() {
         ...requestBody,
         apartmentNumbers: null // Nếu không hợp lệ, gán null
     };
-    console.log(
-      'Sending JSON to backend:',
-      JSON.stringify(formattedData, null, 2)
-    );
       const response = await fetch(`${API_BASE_URL}/api/auth/register`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -126,8 +122,6 @@ function SignUp() {
       });
     
       const rawData = await response.json(); // Parse JSON từ backend
-      console.log('Response:', rawData);
-
       // Nếu đăng ký thành công, chuyển hướng
       if (rawData.message === 'User saved to session successfully!') {
 
@@ -145,9 +139,10 @@ function SignUp() {
     });
 
   
-      const resendData = await resendResponse.json();
-      console.log('Resend OTP Response:', resendData);
-  
+      await resendResponse.json();
+      if (!resendResponse.ok) {
+        throw new Error('Unable to send verification code.');
+      }
         localStorage.clear();
         setTimeout(() => {
           navigate('/auth/verify');
@@ -164,8 +159,6 @@ function SignUp() {
       }
   
     } catch (err) {
-      console.error('Fetch Error:', err);
-    
       let errorMessage = 'Error in server, please try later.';
     
       // Kiểm tra lỗi do kết nối không thành công

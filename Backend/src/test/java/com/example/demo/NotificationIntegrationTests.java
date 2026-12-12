@@ -197,7 +197,7 @@ class NotificationIntegrationTests {
 
     @Test
     void n10UnauthenticatedRequestsAreRejected() throws Exception {
-        assertInboxRejected(null, status().isForbidden());
+        assertInboxRejected(null, status().isUnauthorized());
     }
 
     @Test

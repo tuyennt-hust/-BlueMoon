@@ -72,25 +72,27 @@ import {
   
     React.useEffect(() => {
       const validateForm = () => {
+        const value = (field) => (typeof field === 'string' ? field.trim() : '');
+
         if (mode === 'create') {
           return (
-            formData.name.trim() !== '' &&
-            formData.email.trim() !== '' &&
-            formData.password.trim() !== '' &&
-            formData.phone.trim() !== '' &&
-            formData.fullName.trim() !== '' &&
+            value(formData.name) !== '' &&
+            value(formData.email) !== '' &&
+            value(formData.password) !== '' &&
+            value(formData.phone) !== '' &&
+            value(formData.fullName) !== '' &&
             formData.age !== '' && !isNaN(formData.age) &&
-            formData.apartmentNumbers.trim() !== '' &&
-            formData.status !== ''
+            value(formData.apartmentNumbers) !== '' &&
+            value(formData.status) !== ''
           );
         } else if (mode === 'edit') {
           return (
-            formData.fullName.trim() !== '' &&
+            value(formData.fullName) !== '' &&
             formData.age !== '' && !isNaN(formData.age) &&
-            formData.phone.trim() !== '' &&
-            formData.apartmentNumbers.trim() !== '' &&
-            formData.status !== '' &&
-            formData.role !== ''
+            value(formData.phone) !== '' &&
+            value(formData.apartmentNumbers) !== '' &&
+            value(formData.status) !== '' &&
+            value(formData.role) !== ''
           );
         }
         return true;

@@ -9,6 +9,7 @@ import com.example.demo.service.ApartmentService;
 import com.example.demo.service.BillService;
 import com.example.demo.service.ResidentService;
 import com.example.demo.service.UserService;
+import org.hibernate.Hibernate;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.Authentication;
@@ -87,7 +88,7 @@ public class UserApartmentDetailController {
                 .collect(Collectors.toSet());
         Set<Resident> residents = householdMembers.findByHouseholdIdOrderByStartDateAsc(household.getId()).stream()
                 .filter(member -> isEffective(member.getStartDate(), member.getEndDate(), today))
-                .map(member -> member.getResident())
+                .map(member -> Hibernate.unproxy(member.getResident(), Resident.class))
                 .collect(Collectors.toSet());
         Set<Long> billIds = bills.stream().map(Bill::getId).collect(Collectors.toSet());
         Set<Long> residentIds = residents.stream().map(Resident::getId).collect(Collectors.toSet());

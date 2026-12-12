@@ -213,7 +213,7 @@ function PaymentPage({ requestedBillId }) {
 
   return (
     <Box pt={{ base: "130px", md: "80px", xl: "80px" }}>
-      {requestedBillId !== null && billNotice && (
+      {billNotice && (
         <Alert status={billNotice.includes("đã được thanh toán") ? "info" : "warning"} mb="20px">
           <AlertIcon />
           {billNotice}

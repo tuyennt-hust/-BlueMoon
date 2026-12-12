@@ -1,15 +1,30 @@
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
+import { useLocation } from "react-router-dom";
 import { useToast } from "@chakra-ui/react";
+import { jwtDecode } from "jwt-decode";
 
 const AuthGuard = ({ children }) => {
+  const [authorized, setAuthorized] = useState(false);
   const navigate = useNavigate();
+  const location = useLocation();
   const toast = useToast();
 
   useEffect(() => {
     const checkAuth = () => {
       const token = localStorage.getItem("token");
-      if (!token || isTokenExpired(token)) {
+      let payload = null;
+      try {
+        payload = token && !isTokenExpired(token) ? jwtDecode(token) : null;
+      } catch (e) {
+        payload = null;
+      }
+      const hasValidRole = payload && (payload.role === "ROLE_ADMIN" || payload.role === "ROLE_USER");
+      const adminRoute = location.pathname.startsWith("/admin");
+      const roleAllowed = !adminRoute || payload?.role === "ROLE_ADMIN";
+      if (!token || !hasValidRole || !roleAllowed) {
+        setAuthorized(false);
+        localStorage.removeItem("token");
         toast({
           title: "Your login session is outdated!",
           description: "Please login again!",
@@ -17,16 +32,20 @@ const AuthGuard = ({ children }) => {
           duration: 3000,
           isClosable: true,
         });
-        navigate("/auth/sign-in", { replace: true });
+        if (location.pathname !== "/auth/sign-in") {
+          navigate("/auth/sign-in", { replace: true });
+        }
+      } else {
+        setAuthorized(true);
       }
     };
 
     checkAuth();
     const interval = setInterval(checkAuth, 60000); // Kiểm tra mỗi phút
     return () => clearInterval(interval); // Cleanup khi unmount
-  }, [navigate, toast]);
+  }, [location.pathname, navigate, toast]);
 
-  return children;
+  return authorized ? children : null;
 };
 
 export default AuthGuard;
@@ -34,8 +53,8 @@ export default AuthGuard;
 // 🔹 Hàm kiểm tra token hết hạn
 const isTokenExpired = (token) => {
   try {
-    const payload = JSON.parse(atob(token.split(".")[1])); // Giải mã payload từ JWT
-    return payload.exp * 1000 < Date.now(); // So sánh thời gian hết hạn với thời gian hiện tại
+    const payload = jwtDecode(token);
+    return typeof payload.exp !== "number" || payload.exp * 1000 <= Date.now();
   } catch (e) {
     return true; // Token không hợp lệ => coi như hết hạn
   }

@@ -25,7 +25,6 @@ import React, { useState, useEffect } from "react";
 import { useToast } from "@chakra-ui/react";
 import { NavLink } from "react-router-dom";
 import { useNavigate } from "react-router-dom"; // Add this import
-import { jwtDecode } from "jwt-decode";
 import { WarningIcon } from "@chakra-ui/icons"; // Import icon from Chakra UI
 // Chakra imports
 import {
@@ -51,18 +50,29 @@ import illustration from "assets/img/auth/auth.png";
 import { FcGoogle } from "react-icons/fc";
 import { MdOutlineRemoveRedEye } from "react-icons/md";
 import { RiEyeCloseLine } from "react-icons/ri";
+import { jwtDecode } from "jwt-decode";
+import { API_BASE_URL } from "services/apiConfig";
 
-// 🔹 Function to check if token is expired
-const isTokenExpired = (token) => {
+export const getLoginTokenPayload = (token) => {
+  if (typeof token !== "string") return null;
+  const parts = token.split(".");
+  if (parts.length !== 3 || parts.some((part) => !part)) return null;
+
   try {
-    const payload = JSON.parse(atob(token.split(".")[1])); // Decode payload from JWT
-    return payload.exp * 1000 < Date.now(); // Compare expiration time with current time
-  } catch (e) {
-    return true; // Invalid token => consider as expired
+    const payload = jwtDecode(token);
+    const now = Math.floor(Date.now() / 1000);
+    const hasRequiredClaims =
+      typeof payload.sub === "string" && payload.sub.trim().length > 0 &&
+      typeof payload.iat === "number" && Number.isFinite(payload.iat) &&
+      typeof payload.exp === "number" && Number.isFinite(payload.exp) &&
+      payload.exp > payload.iat && payload.exp > now;
+    const hasSupportedRole = payload.role === "ROLE_ADMIN" || payload.role === "ROLE_USER";
+
+    return hasRequiredClaims && hasSupportedRole ? payload : null;
+  } catch {
+    return null;
   }
 };
-
-const API_BASE_URL = process.env.REACT_APP_API_BASE_URL;
 
 function SignIn() {
   // Chakra color mode
@@ -92,9 +102,9 @@ function SignIn() {
 
   useEffect(() => {
     const token = localStorage.getItem("token");
-    if (token && !isTokenExpired(token)) {
-      try {
-        const tokenPayload = jwtDecode(token);
+    if (token) {
+      const tokenPayload = getLoginTokenPayload(token);
+      if (tokenPayload) {
 
         toast({
           title: "You are logged in before!",
@@ -112,9 +122,8 @@ function SignIn() {
             navigate("/user/profile");
           }
         }, 2000);
-      } catch (error) {
-        console.error("Token decoding error:", error);
-        localStorage.removeItem("token"); // Remove token if error
+      } else {
+        localStorage.removeItem("token");
       }
     }
   }, [navigate, toast]);
@@ -131,43 +140,41 @@ function SignIn() {
 
     const requestBody = { name, password };
 
-    console.log("Sending JSON to backend:", JSON.stringify(requestBody, null, 2));
-
     try {
-      const response = await fetch(`${API_BASE_URL}/api/auth/login`, {
+      const response = await fetch(`${API_BASE_URL}/auth/login`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(requestBody),
       });
 
-      // Get raw text from server
       const rawData = await response.text();
-      console.log("Raw response:", rawData);
 
-      // Check if server response is JSON
       let data;
       try {
         data = JSON.parse(rawData);
       } catch (jsonError) {
-        // If error when parsing JSON, server may return just a token string
-        data = { token: rawData };
+        data = null;
       }
-
-      console.log("Parsed Data:", data);
 
       if (!response.ok) {
-        throw new Error(data.message || "You provided wrong information!");
+        if (response.status === 401 || data?.code === "AUTH_INVALID_CREDENTIALS") {
+          throw new Error("Username or password is incorrect.");
+        }
+        throw new Error(data?.message || "Unable to sign in.");
       }
 
-      if (!data.token) {
-        throw new Error("Token does not exist in server response");
+      if (!data || typeof data.token !== "string") {
+        throw new Error("Invalid authentication response.");
+      }
+
+      const tokenPayload = getLoginTokenPayload(data.token);
+      if (!tokenPayload) {
+        throw new Error("Invalid or expired token.");
       }
 
       localStorage.setItem("token", data.token);
 
       try {
-        const tokenPayload = jwtDecode(data.token);
-        console.log("Decoded Token:", tokenPayload);
         // 🔹 Hiển thị thông báo thành công
         toast({
           title: "Login succesful!",
@@ -185,13 +192,11 @@ function SignIn() {
             setError("Invalid role");
           }
         }, 2000);
-      } catch (decodeError) {
+      } catch {
         setError("Token decoding error. Token may be invalid.");
-        console.error("Decode Error:", decodeError);
       }
     } catch (err) {
-      setError(`Error: ${err.message}`);
-      console.error("Fetch Error:", err);
+      setError(err instanceof Error ? err.message : "Unable to sign in.");
     }
   };
 
