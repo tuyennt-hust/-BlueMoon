@@ -39,7 +39,7 @@ TV5 điều phối theo [phân công hiện hành](TEAM_ASSIGNMENT.md). Phạm v
 |---|---|---|
 | AUD-01 · INT-R01 | P0 | ỨNG VIÊN · FINAL-02A-FIX bổ sung đường đọc hóa đơn chưa trả theo snapshot sau chuyển căn. Chờ review bản vá. |
 | AUD-02 · Quyền đọc legacy | P0 | ĐÃ NGHIỆM THU ỨNG VIÊN · FINAL-02A. |
-| AUD-03 · Bootstrap admin | P0 | OPEN · FINAL-02 xử lý cấu hình khởi tạo tài khoản quản trị. |
+| AUD-03 · Bootstrap admin | P0 | ỨNG VIÊN · FINAL-02B bỏ tài khoản seed mặc định và cấp secret theo môi trường. Cần review và đổi thông tin xác thực của tài khoản seed trên các database đã triển khai. |
 | AUD-14 · Căn hộ thiếu loại | P1 | ĐÃ NGHIỆM THU ỨNG VIÊN · FINAL-02A. |
 
 | ID | Mô tả | Owner | Priority | Dependency | Acceptance criteria | Trạng thái | Yêu cầu liên quan |

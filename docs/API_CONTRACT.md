@@ -16,6 +16,12 @@ JWT mới và Spring Security dùng hai authority `ROLE_ADMIN` và `ROLE_USER`. 
 
 Với yêu cầu đến API được bảo vệ, thông tin xác thực thiếu hoặc không hợp lệ trả `401 Unauthorized`. Tài khoản đã xác thực nhưng thiếu quyền truy cập trả `403 Forbidden`. Mã lỗi riêng của `POST /api/auth/login` áp dụng theo mục Quy ước lỗi đăng nhập phía trên.
 
+### FINAL-02B — Bootstrap admin V1.0 (DRAFT, TV1/TV5 rà soát)
+
+Bootstrap chạy khi khởi động backend và mặc định tắt. Khi bật trong profile cấp tài khoản `admin-bootstrap`, backend kiểm tra cấu hình được cấp trước khi ghi, chỉ tạo quản trị viên đầu tiên và lưu mật khẩu đã băm. Tài khoản đã có được giữ nguyên. [Hướng dẫn cấp tài khoản và xử lý tài khoản seed cũ](../LOCAL_SETUP.md#tạo-quản-trị-viên-đầu-tiên)
+
+Đăng nhập admin tiếp tục qua `POST /api/auth/login` với `ROLE_ADMIN` và quy ước HTTP hiện hành.
+
 ## API hiện thấy trong mã
 
 | Module / chủ trì | Method và đường dẫn | Quan sát từ báo cáo |
