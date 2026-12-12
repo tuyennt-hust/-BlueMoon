@@ -95,6 +95,26 @@ class LegacyDataAccessIntegrationTests {
     }
 
     @Test
+    void floorOptionsOmitUnknownFloorsAndReturnKnownFloorsOnceInOrder() throws Exception {
+        entities.find(Apartment.class, legacy.getId()).setFloor(null);
+        apartment("FLOOR-" + UUID.randomUUID().toString().substring(0, 8), ApartmentType.STANDARD).setFloor(-2);
+        apartment("DUP-" + UUID.randomUUID().toString().substring(0, 8), ApartmentType.STANDARD);
+        entities.flush();
+        List<Integer> knownFloors = entities.createQuery(
+                "select distinct a.floor from Apartment a where a.floor is not null order by a.floor",
+                Integer.class).getResultList();
+
+        mvc.perform(get("/api/apartments/floors").header("Authorization", adminBearer))
+                .andExpect(status().isOk())
+                .andExpect(result -> {
+                    var floors = new com.fasterxml.jackson.databind.ObjectMapper()
+                            .readerForListOf(Integer.class).<List<Integer>>readValue(result.getResponse().getContentAsString());
+                    org.junit.jupiter.api.Assertions.assertEquals(knownFloors, floors);
+                    org.junit.jupiter.api.Assertions.assertTrue(floors.containsAll(List.of(-2, 1)));
+                });
+    }
+
+    @Test
     void managementReadsRequireAnAuthenticatedAdministrator() throws Exception {
         for (String path : List.of("/api/apartments/list", "/api/apartments/filter", "/api/apartments/floors",
                 "/api/bills/list", "/api/bills/filter", "/api/bills/" + own.getId(), "/api/residents/filter",

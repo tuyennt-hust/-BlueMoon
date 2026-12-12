@@ -4,6 +4,9 @@ import com.example.demo.config.AdminUserInitializer;
 import com.example.demo.entity.User;
 import com.example.demo.repository.ResidentRepository;
 import com.example.demo.repository.UserRepository;
+import org.hibernate.boot.model.naming.CamelCaseToUnderscoresNamingStrategy;
+import org.hibernate.boot.model.naming.Identifier;
+import org.hibernate.engine.jdbc.env.spi.JdbcEnvironment;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -32,11 +35,26 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-@SpringBootTest
+@SpringBootTest(properties = AdminBootstrapIntegrationTests.NAMING_PROPERTY)
 @ActiveProfiles("test")
 @Import(TestDataSourceConfiguration.class)
 @ExtendWith(OutputCaptureExtension.class)
-class AdminBootstrapIntegrationTests {
+public class AdminBootstrapIntegrationTests {
+
+    static final String NAMING_PROPERTY = "spring.jpa.hibernate.naming.physical-strategy="
+            + "com.example.demo.AdminBootstrapIntegrationTests$BootstrapTableNamingStrategy";
+
+    // Isolate the table whose global admin state controls bootstrap. Resident fixtures are measured
+    // by per-test deltas and cleaned up only through the linked synthetic accounts.
+    public static class BootstrapTableNamingStrategy extends CamelCaseToUnderscoresNamingStrategy {
+        @Override
+        public Identifier toPhysicalTableName(Identifier name, JdbcEnvironment environment) {
+            Identifier table = super.toPhysicalTableName(name, environment);
+            return table != null && "users".equals(table.getText())
+                    ? Identifier.toIdentifier("bootstrap_test_users", table.isQuoted())
+                    : table;
+        }
+    }
 
     @Autowired private UserRepository users;
     @Autowired private ResidentRepository residents;
@@ -80,7 +98,7 @@ class AdminBootstrapIntegrationTests {
         var failure = assertThrows(IllegalStateException.class, () ->
                 new SpringApplicationBuilder(DemoApplication.class, TestDataSourceConfiguration.class)
                         .profiles("test", "admin-bootstrap")
-                        .run("--server.port=0", "--bluemoon.bootstrap.admin.enabled=true",
+                        .run("--" + NAMING_PROPERTY, "--server.port=0", "--bluemoon.bootstrap.admin.enabled=true",
                                 "--bluemoon.bootstrap.admin.username=bootstrap-fixture-startup",
                                 "--bluemoon.bootstrap.admin.email=bootstrap-fixture-startup@example.test",
                                 "--bluemoon.bootstrap.admin.password="));
