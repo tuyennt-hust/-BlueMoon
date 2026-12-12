@@ -30,11 +30,13 @@ Checkout SePay yêu cầu cấu hình QR, tài khoản nhận tiền và khóa x
 
 ## API hiện thấy trong mã
 
+Ghi nhận DRAFT của FINAL-05C, chờ TV1/TV5 review. Hai mục đích OTP có bộ đếm riêng. OTP hết hạn sau năm phút. Bộ đếm hết hạn sau năm phút tính từ lượt gửi được chấp nhận gần nhất. Giới hạn và tiêu thụ OTP được thực thi trong tiến trình backend V1.0.
+
 | Module / chủ trì | Method và đường dẫn | Quan sát từ báo cáo |
 |---|---|---|
 | Auth / TV1 | `POST /api/auth/login` | `AuthController` xác thực và trả JWT. UI lưu token và chọn route |
-| Đăng ký / TV1 | `POST /api/auth/register`, `GET /api/auth/send-otp`, `POST /api/auth/resend-otp`, `POST /api/auth/verify-otp` | Dữ liệu tạm giữ trong session. UI đăng ký gọi gửi lại và xác minh. Chưa thấy route hiện hành gọi GET gửi OTP |
-| Mật khẩu / TV1 | `POST /api/auth/forgot-password`, `POST /api/auth/reset-password`, `GET/POST /api/user/change-password` | Nhánh OTP đặt lại và nhánh đổi mật khẩu trong hồ sơ. Rà ràng buộc với tài khoản hiện tại |
+| Đăng ký / TV1 | `POST /api/auth/register`, `GET /api/auth/send-otp`, `POST /api/auth/resend-otp`, `POST /api/auth/verify-otp` | Dữ liệu tạm giữ trong session. Hai endpoint gửi dùng chung hạn mức ba lượt cho email đăng ký và trả `429` khi vượt hạn mức. OTP được tiêu thụ sau khi tạo tài khoản thành công |
+| Mật khẩu / TV1 | `POST /api/auth/forgot-password`, `POST /api/auth/reset-password`, `GET/POST /api/user/change-password` | OTP đặt lại gắn với tài khoản và email hồ sơ. Gửi OTP đặt lại trả `429` khi vượt ba lượt. Lưu mật khẩu thành công tiêu thụ OTP. Đổi mật khẩu trong hồ sơ dùng tài khoản của phiên hiện tại |
 | Hồ sơ / TV1 | `GET /api/user/home` | Dựa trên danh tính request, trả thông tin tài khoản và `resident`. Hồ sơ và payment dùng để đọc căn hộ |
 | Quản trị user / TV1, TV2 | `GET /api/admin/users`, `POST /api/admin/users/add`, `GET/POST /api/admin/users/edit/{id}`, `GET /api/admin/users/resident-info/{userId}`, `POST /api/admin/users/activate/{id}`, `POST /api/admin/users/deactivate/{id}`, `POST /api/admin/users/delete/{id}`, `POST /api/admin/users/batch/activate`, `POST /api/admin/users/batch/delete` | Đường quản trị tài khoản và cư dân. Kiểm tra thống nhất `id`, `userId` và `residentId` |
 | Căn hộ / TV2 | `GET /api/apartments/list`, `GET /api/apartments/filter`, `GET /api/apartments/floors`, `POST /api/apartments/batch-update-status` | API quản trị. Xem FINAL-02A dưới mục INT-R01 |
