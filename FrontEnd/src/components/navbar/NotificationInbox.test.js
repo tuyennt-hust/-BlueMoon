@@ -117,7 +117,7 @@ test('F03 mark-all waits for success, prevents duplicates and fetches the update
     .mockReturnValueOnce(write.promise)
     .mockResolvedValueOnce(response(200, inbox([], [notification({ read: true })])));
   mount();
-  const markAll = await screen.findByRole('button', { name: 'Mark all read' });
+  const markAll = await screen.findByRole('button', { name: 'Đánh dấu tất cả đã đọc' });
 
   fireEvent.click(markAll);
   fireEvent.click(markAll);
@@ -127,14 +127,14 @@ test('F03 mark-all waits for success, prevents duplicates and fetches the update
 
   await act(async () => { write.resolve(response(200)); });
   expect(fetch.mock.calls[2][0]).toMatch(checkUrl);
-  expect(screen.queryByRole('button', { name: 'Mark all read' })).not.toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'Đánh dấu tất cả đã đọc' })).not.toBeInTheDocument();
   expect(mockToast).toHaveBeenCalledWith(expect.objectContaining({ status: 'success' }));
 });
 
 test('F04 mark-all HTTP failure preserves unread items and releases pending', async () => {
   fetch.mockResolvedValueOnce(response(200, inbox([notification()]))).mockResolvedValueOnce(response(500));
   mount();
-  const markAll = await screen.findByRole('button', { name: 'Mark all read' });
+  const markAll = await screen.findByRole('button', { name: 'Đánh dấu tất cả đã đọc' });
   await act(async () => { fireEvent.click(markAll); });
 
   expect(markAll).toBeEnabled();
@@ -150,7 +150,7 @@ test('F05 mark-one success updates unread state and navigates through the router
 
   expect(fetch.mock.calls[1][0]).toMatch(/\/mark-as-read\/7$/);
   expect(fetch.mock.calls[1][1].method).toBe('PUT');
-  expect(screen.queryByRole('button', { name: 'Mark all read' })).not.toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'Đánh dấu tất cả đã đọc' })).not.toBeInTheDocument();
   expect(screen.getByTestId('location')).toHaveTextContent('/admin/bill');
   expect(fetch).toHaveBeenCalledTimes(2);
 });
@@ -183,7 +183,7 @@ test('F06 mark-one HTTP 404 leaves the current route and unread item in place', 
   await act(async () => { fireEvent.click(item); });
 
   expect(screen.getByTestId('location')).toHaveTextContent('/admin/profile');
-  expect(screen.getByRole('button', { name: 'Mark all read' })).toBeEnabled();
+  expect(screen.getByRole('button', { name: 'Đánh dấu tất cả đã đọc' })).toBeEnabled();
   expect(mockToast).toHaveBeenCalledWith(expect.objectContaining({ status: 'error' }));
 });
 
@@ -193,7 +193,7 @@ test('F07 delete HTTP 204 removes the item without parsing a body or issuing dup
   fetch.mockResolvedValueOnce(response(200, inbox([notification()]))).mockReturnValueOnce(write.promise);
   mount();
   await screen.findByText('Monthly bill');
-  const deleteIcon = screen.getByLabelText('Delete notification');
+  const deleteIcon = screen.getByLabelText('Xóa thông báo');
   fireEvent.click(deleteIcon);
   fireEvent.click(deleteIcon);
   expect(screen.getByText('Monthly bill')).toBeInTheDocument();
@@ -210,10 +210,10 @@ test('F08 delete HTTP failure preserves the item and allows retry', async () => 
     .mockResolvedValueOnce(response(500)).mockResolvedValueOnce(response(204));
   mount();
   await screen.findByText('Monthly bill');
-  await act(async () => { fireEvent.click(screen.getByLabelText('Delete notification')); });
+  await act(async () => { fireEvent.click(screen.getByLabelText('Xóa thông báo')); });
   expect(screen.getByText('Monthly bill')).toBeInTheDocument();
   expect(mockToast).not.toHaveBeenCalledWith(expect.objectContaining({ status: 'success' }));
-  await act(async () => { fireEvent.click(screen.getByLabelText('Delete notification')); });
+  await act(async () => { fireEvent.click(screen.getByLabelText('Xóa thông báo')); });
   expect(screen.queryByText('Monthly bill')).not.toBeInTheDocument();
 });
 
@@ -249,7 +249,7 @@ test('F09 changing the session hides the old inbox and aborts its pending delete
     .mockResolvedValueOnce(response(200, inbox([notification({ message: 'New session inbox' })])));
   mount();
   await screen.findByText('Monthly bill');
-  fireEvent.click(screen.getByLabelText('Delete notification'));
+  fireEvent.click(screen.getByLabelText('Xóa thông báo'));
 
   localStorage.setItem('token', 'fixture-next-session');
   await act(async () => { window.dispatchEvent(new StorageEvent('storage', { key: 'token' })); });
@@ -314,7 +314,7 @@ test('F12 a response from before a completed delete cannot restore the deleted i
   mount();
   await screen.findByText('Monthly bill');
   await advance(interval);
-  await act(async () => { fireEvent.click(screen.getByLabelText('Delete notification')); });
+  await act(async () => { fireEvent.click(screen.getByLabelText('Xóa thông báo')); });
   expect(fetch.mock.calls[1][1].signal.aborted).toBe(true);
   await act(async () => { stale.resolve(response(200, data)); });
   expect(screen.queryByText('Monthly bill')).not.toBeInTheDocument();

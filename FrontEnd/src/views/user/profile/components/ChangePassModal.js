@@ -61,6 +61,7 @@ const ChangePassModal = ({ isOpen, onClose, mode, userData, onSubmit, error }) =
                 {mode === 'create' && (
                   <>
                     <FormLabel
+                      htmlFor="current-profile-password"
                       display="flex"
                       ms="4px"
                       fontSize="sm"
@@ -68,9 +69,11 @@ const ChangePassModal = ({ isOpen, onClose, mode, userData, onSubmit, error }) =
                       color={textColor}
                       mb="8px"
                     >
-                      Old Password<Text color={brandStars}>*</Text>
+                      Mật khẩu hiện tại<Text color={brandStars}>*</Text>
                     </FormLabel>
                     <Input
+                      id="current-profile-password"
+                      autoComplete="current-password"
                       type="password"
                       name="oldPassword"
                       isRequired={true}
@@ -90,6 +93,7 @@ const ChangePassModal = ({ isOpen, onClose, mode, userData, onSubmit, error }) =
                 {mode === 'create' && (
                   <>
                     <FormLabel
+                      htmlFor="new-profile-password"
                       display="flex"
                       ms="4px"
                       fontSize="sm"
@@ -97,9 +101,11 @@ const ChangePassModal = ({ isOpen, onClose, mode, userData, onSubmit, error }) =
                       color={textColor}
                       mb="8px"
                     >
-                      New Password<Text color={brandStars}>*</Text>
+                      Mật khẩu mới<Text color={brandStars}>*</Text>
                     </FormLabel>
                     <Input
+                      id="new-profile-password"
+                      autoComplete="new-password"
                       type="password"
                       name="newPassword"
                       isRequired={true}
@@ -150,7 +156,7 @@ const ChangePassModal = ({ isOpen, onClose, mode, userData, onSubmit, error }) =
               py="5px"
               onClick={() => onSubmit(formData)}
             >
-              Save
+              Lưu
             </Button>
           )}
           <Button
@@ -163,7 +169,7 @@ const ChangePassModal = ({ isOpen, onClose, mode, userData, onSubmit, error }) =
             py="5px"
             onClick={onClose}
           >
-            Close
+            Đóng
           </Button>
         </ModalFooter>
       </ModalContent>

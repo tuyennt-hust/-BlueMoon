@@ -39,7 +39,7 @@ import AdminHomePage from 'views/admin/homepage';
 // Admin routes
 export const adminRoutes = [
   {
-    name: 'Admin Main Dashboard',
+    name: 'Tổng quan quản trị',
     layout: '/admin',
     path: '/data-tables',
     icon: (
@@ -54,28 +54,28 @@ export const adminRoutes = [
     secondary: true,
   },
   {
-    name: 'Profile',
+    name: 'Hồ sơ',
     layout: '/admin',
     path: '/profile',
     icon: <Icon as={MdPerson} width="20px" height="20px" color="inherit" />,
     component: <Profile />,
   },
   {
-    name: 'Apartment Management',
+    name: 'Quản lý căn hộ',
     layout: '/admin',
     path: '/apartment',
     icon: <Icon as={MdHome} width="20px" height="20px" color="inherit" />,
     component: <AdminApartment />,
   },
   {
-    name: 'Resident Management',
+    name: 'Quản lý cư dân',
     layout: '/admin',
     path: '/resident',
     icon: <Icon as={MdPeople} width="20px" height="20px" color="inherit" />,
     component: <UserTable />,
   },
   {
-    name: 'Bill Management',
+    name: 'Quản lý hóa đơn',
     layout: '/admin',
     path: '/bill',
     icon: <Icon as={MdReceiptLong} width="20px" height="20px" color="inherit" />,
@@ -86,21 +86,21 @@ export const adminRoutes = [
 // User routes
 export const userRoutes = [
     {
-    name: 'User Profile',
+    name: 'Hồ sơ cư dân',
     layout: '/user',
     path: '/profile-user',
     icon: <Icon as={MdPerson} width="20px" height="20px" color="inherit" />,
     component: <UserProfile />,
   },
   {
-    name: 'User Homepage',
+    name: 'Tổng quan cư dân',
     layout: '/user',
     path: '/profile',
     icon: <Icon as={MdPerson} width="20px" height="20px" color="inherit" />,
     component: <UserHomePage />,
   },
   {
-    name: 'Bill Payment Service',
+    name: 'Thanh toán',
     layout: '/user',
     path: '/payment',
     icon: <Icon as={MdPayment} width="20px" height="20px" color="inherit" />,
@@ -111,7 +111,7 @@ export const userRoutes = [
 // Auth routes
 export const authRoutes = [
   {
-    name: 'Sign In',
+    name: 'Đăng nhập',
     layout: '/auth',
     path: '/sign-in',
     icon: <Icon as={MdLock} width="20px" height="20px" color="inherit" />,

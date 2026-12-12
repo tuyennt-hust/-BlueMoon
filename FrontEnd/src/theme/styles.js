@@ -1,16 +1,31 @@
-import { mode } from "@chakra-ui/theme-tools";
 export const globalStyles = {
+  sizes: { touchTarget: "44px" },
+  fonts: {
+    body: '"Be Vietnam Pro", "Segoe UI", system-ui, sans-serif',
+    heading: '"Be Vietnam Pro", "Segoe UI", system-ui, sans-serif',
+  },
+  semanticTokens: {
+    colors: {
+      canvas: { default: "#F4F7FB", _dark: "#0B1437" },
+      surface: { default: "#FFFFFF", _dark: "#111C44" },
+      ink: { default: "#16243B", _dark: "#F1F5FA" },
+      mutedInk: { default: "#4B5D73", _dark: "#B6C6DB" },
+      hairline: { default: "#DCE5EF", _dark: "#334565" },
+      focusRing: { default: "#1D57B8", _dark: "#8EB9FF" },
+    },
+    radii: { panel: "12px", control: "8px" },
+  },
   colors: {
     brand: {
       100: "#E9E3FF",
       200: "#422AFB",
       300: "#422AFB",
-      400: "#7551FF",
-      500: "#422AFB",
-      600: "#3311DB",
+      400: "#356CCD",
+      500: "#1D57B8",
+      600: "#164895",
       700: "#02044A",
       800: "#190793",
-      900: "#11047A",
+      900: "#163465",
     },
     brandScheme: {
       100: "#E9E3FF",
@@ -79,19 +94,25 @@ export const globalStyles = {
     },
   },
   styles: {
-    global: (props) => ({
+    global: {
       body: {
         overflowX: "hidden",
-        bg: mode("secondaryGray.300", "navy.900")(props),
-        fontFamily: "'Be Vietnam Pro', sans-serif",  // ✅ Đổi dòng này
-        letterSpacing: "-0.5px",
+        bg: "canvas",
+        color: "ink",
+        fontFamily: "body",
+        lineHeight: "1.55",
       },
       input: {
-        color: "gray.700",
+        color: "ink",
       },
       html: {
-        fontFamily: "'Be Vietnam Pro', sans-serif",  // ✅ Đổi dòng này
+        fontFamily: "body",
       },
-    }),
+      "button:focus-visible, a:focus-visible, [tabindex]:focus-visible": {
+        outline: "2px solid",
+        outlineColor: "focusRing",
+        outlineOffset: "2px",
+      },
+    },
   },
 };

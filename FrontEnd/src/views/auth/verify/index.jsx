@@ -255,7 +255,7 @@ function SignIn() {
               <Input
                 isRequired={true}
                 fontSize="sm"
-                placeholder="Min. 6 characters"
+                aria-label="Mã OTP" autoComplete="one-time-code" placeholder="Nhập mã OTP"
                 mb="24px"
                 size="lg"
                 type={show ? 'text' : 'password'}
@@ -264,12 +264,8 @@ function SignIn() {
                 onChange={(e) => setOTP(e.target.value)}
               />
               <InputRightElement display="flex" alignItems="center" mt="4px">
-                <Icon
-                  color={textColorSecondary}
-                  _hover={{ cursor: 'pointer' }}
-                  as={show ? RiEyeCloseLine : MdOutlineRemoveRedEye}
-                  onClick={handleClick}
-                />
+                <Button type="button" variant="ghost" minW="touchTarget" h="touchTarget" onClick={handleClick}
+                  aria-label="Hiện hoặc ẩn nội dung"><Icon as={show ? RiEyeCloseLine : MdOutlineRemoveRedEye} /></Button>
               </InputRightElement>
             </InputGroup>
             <Flex justifyContent="space-between" align="center" mb="24px">
@@ -283,11 +279,12 @@ function SignIn() {
                 fontSize="sm"
                 w="124px"
                 fontWeight="500"
-                as="span" // Giữ nguyên style nhưng thêm onClick
+                as="button"
+                type="button"
                 onClick={handleResend} // ✅ Đặt onClick đúng chỗ
                 cursor="pointer" // Thêm hiệu ứng chuột
               >
-                Resend OTP code?
+                Gửi lại mã OTP
               </Text>
             </Flex>
             <Button
@@ -299,7 +296,7 @@ function SignIn() {
               mb="24px"
               onClick={handleSend}
             >
-              Submit
+              Xác minh
             </Button>
           </FormControl>
           <Flex

@@ -268,6 +268,12 @@ Worktree `target/int-07` ở detached HEAD `8461db3` sau khi fetch `origin/main`
 - **Build và diff.** `CI=false npm.cmd run build` thành công theo cấu hình workflow, có cảnh báo ESLint và source map. `git diff --check` đạt. Kiểm tra khoảng trắng của các file mới cũng đạt.
 - **Bàn giao.** [Yêu cầu truy vết](REQUIREMENTS_TRACEABILITY.md) và [Product Backlog](PRODUCT_BACKLOG.md) cập nhật cho MH-03, MH-04, MH-05, MH-06 và MH-08. Chỉ tiêu thống kê DRAFT chờ TV3/TV4/TV5 rà soát. Bản triển khai hiện nằm ở worktree riêng, chưa commit/push/merge. Không chạy migration, bật scheduler hay chỉnh dữ liệu phát triển.
 
+### 2026-12-12 — FINAL-04, TV5 — giao diện V1.0
+
+- Baseline `965d48a`. Theme Chakra, điều hướng và trang tổng quan dùng chung token bề mặt, chữ, viền và focus. Trang auth, căn hộ/hộ, hóa đơn, thống kê, thanh toán, thông báo và hồ sơ được chỉnh ở lớp hiển thị. Danh sách file và ảnh được lưu cùng checkpoint FINAL-04.
+- AUD-11/12/13. Cảnh báo thanh toán dùng trạng thái riêng. Bảng rỗng khóa phân trang. Màn hình nhỏ vẫn sắp xếp được và có tên truy cập cho bộ lọc, điều hướng, nút hiện mật khẩu. Tách đang tải, rỗng và lỗi ở các bảng được chỉnh.
+- Kiểm tra mục tiêu bằng Jest `npm.cmd test -- --watchAll=false --runInBand --runTestsByPath …`, `CI=false npm.cmd run build` và Chrome headless dùng API giả lập ở 1440/768/390 px. Không xác minh OTP hay SePay thực tế. Hai mục tiếp tục BLOCKED cho FINAL-05.
+
 ### 2026-12-12 — FINAL-03, TV5 — hoàn thiện luồng V1.0
 
 - Baseline `c894919b`. AUD-06 ràng buộc cả hai route đổi mật khẩu theo principal. Hồ sơ admin và cư dân dùng cùng component và client xác thực, gửi hai trường mật khẩu. Checkout SePay thiếu cấu hình đối soát trả `409` trước khi tạo giao dịch.

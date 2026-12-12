@@ -2,6 +2,7 @@ import {
     Flex,
     Box,
     Table,
+    TableContainer,
     Tbody,
     Td,
     Text,
@@ -9,6 +10,7 @@ import {
     Thead,
     Tr,
     Input,
+    Select,
     useColorModeValue,
     Button,
     useDisclosure,
@@ -39,8 +41,10 @@ import {
   import PaymentModal from './PaymentModal';
   
   const columnHelper = createColumnHelper();
+  const currency = new Intl.NumberFormat('vi-VN', { style: 'currency', currency: 'VND' });
+  const dates = new Intl.DateTimeFormat('vi-VN', { day: '2-digit', month: '2-digit', year: 'numeric' });
   
-  export default function BillPaymentTable({ tableData, columnsConfig, refreshData, restricted }) {
+  export default function BillPaymentTable({ tableData, columnsConfig, refreshData, restricted, isLoading = false }) {
     const [sorting, setSorting] = React.useState([]);
     const textColor = useColorModeValue('secondaryGray.900', 'white');
     const borderColor = useColorModeValue('gray.200', 'whiteAlpha.100');
@@ -85,19 +89,13 @@ import {
       setCurrentPage(1);
     }, [searchTerm, originalData]);
   
-    const formatBillType = (value) => {
-      if (!value) return value;
-      return value
-        .toLowerCase()
-        .split('_')
-        .map(word => word.charAt(0).toUpperCase() + word.slice(1))
-        .join(' ');
-    };
+    const billTypes = { FIXED_COST: 'Phí quản lý', SERVICE_COST: 'Phí dịch vụ', CONTRIBUTION: 'Đóng góp' };
   
     const generateColumns = (columnsConfig) => {
       const dataColumns = columnsConfig.map(({ Header, accessor }) =>
         columnHelper.accessor(accessor, {
           id: accessor,
+          meta: { label: Header },
           header: () => (
             <Text fontSize={{ sm: '10px', lg: '12px' }} color="gray.400">
               {Header}
@@ -109,32 +107,32 @@ import {
               let statusText, icon, iconColor;
               switch (value) {
                 case 'PENDING':
-                  statusText = 'Pending';
+                  statusText = 'Đang chờ';
                   icon = MdHourglassEmpty;
                   iconColor = 'yellow.500';
                   break;
                 case 'IN_PROGRESS':
-                  statusText = 'In Progress';
+                  statusText = 'Đang xử lý';
                   icon = MdAutorenew;
                   iconColor = 'blue.500';
                   break;
                 case 'PAID':
-                  statusText = 'Paid';
+                  statusText = 'Đã thanh toán';
                   icon = MdCheckCircle;
                   iconColor = 'green.500';
                   break;
                 case 'CANCELLED':
-                  statusText = 'Cancelled';
+                  statusText = 'Đã hủy';
                   icon = MdCancel;
                   iconColor = 'gray.500';
                   break;
                 case 'OVERDUE':
-                  statusText = 'Overdue';
+                  statusText = 'Quá hạn';
                   icon = MdCancel;
                   iconColor = 'red.500';
                   break;
                 case 'UNPAID':
-                  statusText = 'Unpaid';
+                  statusText = 'Chưa thanh toán';
                   icon = MdCancel;
                   iconColor = 'red.500';
                   break;
@@ -163,16 +161,17 @@ import {
             } else if (accessor === 'billType') {
               return (
                 <Text color={textColor} fontSize="sm" fontWeight="700">
-                  {formatBillType(value)}
+                  {billTypes[value] ?? value ?? '—'}
                 </Text>
               );
-            } else if (accessor === 'content') {
-              if (value.length > 300) {
+            } else if (accessor === 'content' || accessor === 'description') {
+              if (value?.length > 300) {
                 return (
                   <Flex align="center" wrap="wrap">
                     <Text color={textColor} fontSize="sm" fontWeight="700" width="100%">
                       {value.slice(0, 300)}...{'             '}
-                      <Link
+                      <Button
+                        variant="link"
                         color="blue.500"
                         fontSize="sm"
                         textDecor="underline"
@@ -181,21 +180,27 @@ import {
                           contentDisclosure.onOpen();
                         }}
                       >
-                        View more
-                      </Link>
+                        Xem thêm
+                      </Button>
                     </Text>
                   </Flex>
                 );
               }
               return (
                 <Text color={textColor} fontSize="sm" fontWeight="700">
-                  {value}
+                  {value ?? '—'}
                 </Text>
               );
             }
+            const date = ['dueDate', 'createdAt'].includes(accessor) && value
+              ? new Date(value.length === 10 ? `${value}T00:00:00` : value)
+              : null;
+            const displayValue = accessor === 'amount' && value != null && Number.isFinite(Number(value))
+              ? currency.format(value)
+              : date && Number.isFinite(date.getTime()) ? dates.format(date) : value ?? '—';
             return (
               <Text color={textColor} fontSize="sm" fontWeight="700">
-                {value}
+                {displayValue}
               </Text>
             );
           },
@@ -206,7 +211,7 @@ import {
         id: 'action',
         header: () => (
           <Text fontSize={{ sm: '10px', lg: '12px' }} color="gray.400">
-            ACTION
+            Thao tác
           </Text>
         ),
         cell: (info) => {
@@ -214,7 +219,7 @@ import {
           const isDisabled = row.status === 'PAID' || row.status === 'CANCELLED';
           return (
             <Button
-              colorScheme="green"
+              variant="brand"
               fontSize="sm"
               fontWeight="500"
               borderRadius="10px"
@@ -226,7 +231,7 @@ import {
                 onOpen();
               }}
             >
-              Pay
+              Thanh toán
             </Button>
           );
         },
@@ -246,17 +251,16 @@ import {
       getSortedRowModel: getSortedRowModel(),
     });
   
-    const totalPages = Math.ceil(table.getRowModel().rows.length / rowsPerPage);
-    const paginatedRows = table
-      .getRowModel()
-      .rows.slice((currentPage - 1) * rowsPerPage, currentPage * rowsPerPage);
+    const rows = table.getRowModel().rows;
+    const totalPages = Math.ceil(rows.length / rowsPerPage);
+    const visiblePage = Math.min(currentPage, Math.max(1, totalPages));
+    const paginatedRows = rows.slice((visiblePage - 1) * rowsPerPage, visiblePage * rowsPerPage);
   
     return (
       <Card
         flexDirection="column"
         w="100%"
         px="0px"
-        overflowX={{ sm: 'scroll', lg: 'hidden' }}
       >
         <Flex px="25px" mb="8px" justifyContent="space-between" align="center">
           <Flex align="center">
@@ -267,26 +271,44 @@ import {
               lineHeight="100%"
               mr="12px"
             >
-              Your Bills
+              Hóa đơn
             </Text>
           </Flex>
         </Flex>
   
         {isVisible && (
           <>
-            <Box px="25px" mb="12px">
+            <HStack px="25px" mb="12px" align="stretch" flexWrap="wrap">
               <Input
-                placeholder="Search by bill title..."
+                aria-label="Tìm hóa đơn"
+                placeholder="Tìm theo mã, căn hộ hoặc nội dung"
                 value={searchTerm}
                 onChange={(e) => setSearchTerm(e.target.value)}
                 size="md"
-                bg="whiteAlpha.800"
+                bg="surface"
                 _placeholder={{ color: 'gray.500' }}
               />
-            </Box>
+              <Select display={{ base: 'block', md: 'none' }} aria-label="Sắp xếp hóa đơn"
+                value={sorting[0] ? `${sorting[0].id}:${sorting[0].desc ? 'desc' : 'asc'}` : ''}
+                onChange={(event) => {
+                  const [id, direction] = event.target.value.split(':');
+                  setSorting(id ? [{ id, desc: direction === 'desc' }] : []);
+                  setCurrentPage(1);
+                }}>
+                <option value="">Thứ tự mặc định</option>
+                {table.getAllLeafColumns().filter((column) => column.getCanSort()).flatMap((column) =>
+                  [['asc', 'tăng dần'], ['desc', 'giảm dần']].map(([direction, label]) => (
+                    <option key={`${column.id}:${direction}`} value={`${column.id}:${direction}`}>
+                      {column.columnDef.meta?.label} · {label}
+                    </option>
+                  )),
+                )}
+              </Select>
+            </HStack>
   
-            <Table variant="simple" color="gray.500" mb="24px" mt="12px">
-              <Thead>
+            <TableContainer tabIndex={0} role="region" aria-label="Bảng hóa đơn" maxW="100%">
+            <Table variant="simple" color="mutedInk" size="sm">
+                <Thead display={{ base: 'none', md: 'table-header-group' }}>
                 {table.getHeaderGroups().map((headerGroup) => (
                   <Tr key={headerGroup.id}>
                     {headerGroup.headers.map((header) => (
@@ -295,7 +317,7 @@ import {
                         pe="10px"
                         borderColor={borderColor}
                         cursor="pointer"
-                        onClick={header.column.getToggleSortingHandler()}
+                          aria-sort={header.column.getIsSorted() === 'asc' ? 'ascending' : header.column.getIsSorted() === 'desc' ? 'descending' : undefined}
                       >
                         <Flex
                           justifyContent="space-between"
@@ -303,27 +325,47 @@ import {
                           fontSize={{ sm: '10px', lg: '12px' }}
                           color="gray.400"
                         >
-                          {flexRender(
-                            header.column.columnDef.header,
-                            header.getContext(),
-                          )}
+                            {header.column.getCanSort() ? (
+                              <Button variant="unstyled" textAlign="left" onClick={header.column.getToggleSortingHandler()}>
+                                {flexRender(header.column.columnDef.header, header.getContext())}
+                              </Button>
+                            ) : flexRender(header.column.columnDef.header, header.getContext())}
                         </Flex>
                       </Th>
                     ))}
                   </Tr>
                 ))}
               </Thead>
-              <Tbody>
+              <Tbody display={{ base: 'block', md: 'table-row-group' }}>
+                {!rows.length && (
+                  <Tr>
+                    <Td colSpan={columns.length} py={6}>
+                      <Text role="status" color="mutedInk" whiteSpace="normal">
+                        {isLoading ? 'Đang tải hóa đơn…' : searchTerm.trim()
+                          ? 'Không tìm thấy hóa đơn phù hợp.' : 'Chưa có hóa đơn để hiển thị.'}
+                      </Text>
+                    </Td>
+                  </Tr>
+                )}
                 {paginatedRows.map((row) => (
-                  <Tr key={row.id}>
+                    <Tr key={row.id} display={{ base: 'grid', md: 'table-row' }}
+                      gridTemplateColumns={{ base: '1fr', sm: 'repeat(2, minmax(0, 1fr))' }}
+                      borderTopWidth={{ base: '1px', md: 0 }} borderColor="hairline" py={{ base: 2, md: 0 }}>
                     {row.getVisibleCells().map((cell) => (
                       <Td
                         key={cell.id}
                         fontSize={{ sm: '14px' }}
-                        minW={{ sm: '150px', md: '200px', lg: 'auto' }}
+                          display={{ base: 'flex', md: 'table-cell' }}
+                          flexDirection="column" gap={1} alignItems="flex-start"
+                          whiteSpace={cell.column.id === 'description' ? 'normal' : { base: 'normal', md: 'nowrap' }}
                         borderColor="transparent"
                       >
-                        {flexRender(
+                          {cell.column.columnDef.meta?.label && (
+                            <Text as="span" display={{ base: 'block', md: 'none' }} color="mutedInk" fontSize="xs">
+                              {cell.column.columnDef.meta.label}
+                            </Text>
+                          )}
+                          {flexRender(
                           cell.column.columnDef.cell,
                           cell.getContext(),
                         )}
@@ -333,32 +375,32 @@ import {
                 ))}
               </Tbody>
             </Table>
-            <Flex justifyContent="center" mt={4} mb={4}>
+            </TableContainer>
+            <Flex justifyContent="center" mt={4} mb={4} wrap="wrap" gap={2} aria-label="Phân trang hóa đơn">
               <Button
-                onClick={() => setCurrentPage((prev) => Math.max(prev - 1, 1))}
-                isDisabled={currentPage === 1}
-                mr={2}
+                onClick={() => setCurrentPage(Math.max(visiblePage - 1, 1))}
+                isDisabled={visiblePage <= 1}
               >
-                Previous
+                Trang trước
               </Button>
               {[...Array(totalPages)].map((_, index) => (
                 <Button
                   key={index + 1}
                   onClick={() => setCurrentPage(index + 1)}
-                  variant={currentPage === index + 1 ? 'solid' : 'outline'}
-                  mx={1}
+                  variant={visiblePage === index + 1 ? 'solid' : 'outline'}
+                  aria-label={`Trang ${index + 1}`}
+                  aria-current={visiblePage === index + 1 ? 'page' : undefined}
                 >
                   {index + 1}
                 </Button>
               ))}
               <Button
                 onClick={() =>
-                  setCurrentPage((prev) => Math.min(prev + 1, totalPages))
+                  setCurrentPage(Math.min(visiblePage + 1, totalPages))
                 }
-                isDisabled={currentPage === totalPages}
-                ml={2}
+                isDisabled={visiblePage >= totalPages}
               >
-                Next
+                Trang sau
               </Button>
             </Flex>
           </>
@@ -375,7 +417,7 @@ import {
         <Modal isOpen={contentDisclosure.isOpen} onClose={contentDisclosure.onClose} size="2xl">
           <ModalOverlay />
           <ModalContent>
-            <ModalHeader>Full Bill Details</ModalHeader>
+            <ModalHeader>Chi tiết hóa đơn</ModalHeader>
             <ModalCloseButton />
             <ModalBody>
               <Text>{selectedContent}</Text>
@@ -391,7 +433,7 @@ import {
                 py="5px"
                 onClick={contentDisclosure.onClose}
               >
-                Close
+                Đóng
               </Button>
             </ModalFooter>
           </ModalContent>

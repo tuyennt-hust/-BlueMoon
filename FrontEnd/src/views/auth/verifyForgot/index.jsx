@@ -82,6 +82,7 @@ function SignIn() {
     { bg: 'whiteAlpha.200' },
   );
   const [show, setShow] = React.useState(false);
+  const [showOtp, setShowOtp] = React.useState(false);
   const handleClick = () => setShow(!show);
 
   const [name, setName] = useState('');
@@ -249,7 +250,7 @@ function SignIn() {
                               fontSize="sm"
                               ms={{ base: '0px', md: '0px' }}
                               type="email"
-                              placeholder="nguyenvana@gmail.com"
+                              aria-label="Email" autoComplete="email" placeholder="ten@example.com"
                               mb="24px"
                               fontWeight="500"
                               size="lg"
@@ -264,13 +265,13 @@ function SignIn() {
               color={textColor}
               display="flex"
             >
-              New Password<Text color={brandStars}>*</Text>
+              Mật khẩu mới<Text color={brandStars}>*</Text>
             </FormLabel>
             <InputGroup size="md">
               <Input
                 isRequired={true}
                 fontSize="sm"
-                placeholder="Min. 6 characters"
+                aria-label="Mật khẩu mới" autoComplete="new-password" placeholder="Nhập mật khẩu mới"
                 mb="24px"
                 size="lg"
                 type={show ? 'text' : 'password'}
@@ -279,12 +280,8 @@ function SignIn() {
                 onChange={(e) => setNewPassword(e.target.value)}
               />
               <InputRightElement display="flex" alignItems="center" mt="4px">
-                <Icon
-                  color={textColorSecondary}
-                  _hover={{ cursor: 'pointer' }}
-                  as={show ? RiEyeCloseLine : MdOutlineRemoveRedEye}
-                  onClick={handleClick}
-                />
+                <Button type="button" variant="ghost" minW="touchTarget" h="touchTarget" onClick={handleClick}
+                  aria-label="Hiện hoặc ẩn mật khẩu mới"><Icon as={show ? RiEyeCloseLine : MdOutlineRemoveRedEye} /></Button>
               </InputRightElement>
             </InputGroup>
 
@@ -301,21 +298,17 @@ function SignIn() {
               <Input
                 isRequired={true}
                 fontSize="sm"
-                placeholder="Min. 6 characters"
+                aria-label="Mã OTP" autoComplete="one-time-code" placeholder="Nhập mã OTP"
                 mb="24px"
                 size="lg"
-                type={show ? 'text' : 'password'}
+                type={showOtp ? 'text' : 'password'}
                 variant="auth"
                 value={OTP} // Thêm dòng này để liên kết state với input
                 onChange={(e) => setOTP(e.target.value)}
               />
               <InputRightElement display="flex" alignItems="center" mt="4px">
-                <Icon
-                  color={textColorSecondary}
-                  _hover={{ cursor: 'pointer' }}
-                  as={show ? RiEyeCloseLine : MdOutlineRemoveRedEye}
-                  onClick={handleClick}
-                />
+                <Button type="button" variant="ghost" minW="touchTarget" h="touchTarget" onClick={() => setShowOtp((visible) => !visible)}
+                  aria-pressed={showOtp} aria-label="Hiện hoặc ẩn mã OTP"><Icon as={showOtp ? RiEyeCloseLine : MdOutlineRemoveRedEye} /></Button>
               </InputRightElement>
             </InputGroup>
             <Flex justifyContent="space-between" align="center" mb="24px">
@@ -334,7 +327,7 @@ function SignIn() {
               mb="24px"
               onClick={handleSend}
             >
-              Submit
+              Đặt lại mật khẩu
             </Button>
           </FormControl>
           <Flex

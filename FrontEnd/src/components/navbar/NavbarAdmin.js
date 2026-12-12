@@ -1,10 +1,13 @@
 // Chakra Imports
-import { Box, Breadcrumb, BreadcrumbItem, BreadcrumbLink, Flex, Link, Text, useColorModeValue } from '@chakra-ui/react';
+import { Box, Breadcrumb, BreadcrumbItem, BreadcrumbLink, Flex, Heading, Text, useColorModeValue } from '@chakra-ui/react';
+import { Link, useLocation } from 'react-router-dom';
 import PropTypes from 'prop-types';
 import React, { useState, useEffect } from 'react';
 import AdminNavbarLinks from 'components/navbar/NavbarLinksAdmin';
 
 export default function AdminNavbar(props) {
+	const { pathname } = useLocation();
+	const homeRoute = pathname.startsWith('/admin') ? '/admin/data-tables' : '/user/profile';
 	const [ scrolled, setScrolled ] = useState(false);
 
 	useEffect(() => {
@@ -90,36 +93,19 @@ export default function AdminNavbar(props) {
 				<Box mb={{ sm: '8px', md: '0px' }}>
 					<Breadcrumb>
 						<BreadcrumbItem color={secondaryText} fontSize='sm' mb='5px'>
-							<BreadcrumbLink href='#' color={secondaryText}>
-								Pages
+							<BreadcrumbLink as={Link} to={homeRoute} color={secondaryText}>
+								Tổng quan
 							</BreadcrumbLink>
 						</BreadcrumbItem>
 
-						<BreadcrumbItem color={secondaryText} fontSize='sm' mb='5px'>
-							<BreadcrumbLink href='#' color={secondaryText}>
-								{brandText}
-							</BreadcrumbLink>
+						<BreadcrumbItem isCurrentPage color={secondaryText} fontSize='sm' mb='5px'>
+							<Text aria-current="page">{brandText}</Text>
 						</BreadcrumbItem>
 					</Breadcrumb>
 					{/* Here we create navbar brand, based on route name */}
-					<Link
-						color={mainText}
-						href='#'
-						bg='inherit'
-						borderRadius='inherit'
-						fontWeight='bold'
-						fontSize='34px'
-						_hover={{ color: { mainText } }}
-						_active={{
-							bg: 'inherit',
-							transform: 'none',
-							borderColor: 'transparent'
-						}}
-						_focus={{
-							boxShadow: 'none'
-						}}>
+					<Heading as="h1" color={mainText} fontSize={{ base: '2xl', md: '3xl' }}>
 						{brandText}
-					</Link>
+					</Heading>
 				</Box>
 				<Box ms='auto' w={{ sm: '100%', md: 'unset' }}>
 					<AdminNavbarLinks

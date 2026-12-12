@@ -114,9 +114,9 @@ import {
         }}>
           <ModalHeader>
             {mode === 'create'
-              ? 'Create Bill'
+              ? 'Tạo hóa đơn'
               : mode === 'edit'
-                ? 'Edit Bill'
+                ? 'Sửa hóa đơn'
                 : 'Bill Details'}
           </ModalHeader>
           <ModalCloseButton />
