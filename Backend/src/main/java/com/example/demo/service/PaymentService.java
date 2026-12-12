@@ -75,8 +75,8 @@ public class PaymentService {
         if (bill.getPaymentReferenceCode() == null || bill.getPaymentReferenceCode().isBlank()) {
             throw new IllegalStateException("Hóa đơn chưa có mã tham chiếu thanh toán");
         }
-        if (bankCode.isBlank() || accountNumber.isBlank()) {
-            throw new IllegalStateException("Thiếu cấu hình tài khoản nhận tiền SePay");
+        if (bankCode.isBlank() || accountNumber.isBlank() || qrBaseUrl.isBlank() || webhookApiKey.isBlank()) {
+            throw new com.example.demo.exception.PaymentConfigurationException();
         }
 
         PaymentTransaction transaction = transactionRepository

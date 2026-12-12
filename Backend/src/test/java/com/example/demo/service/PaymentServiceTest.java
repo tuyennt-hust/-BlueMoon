@@ -55,6 +55,24 @@ class PaymentServiceTest {
     }
 
     @Test
+    void checkoutDoesNotIssueQrWithoutWebhookConfiguration() throws Exception {
+        var unconfigured = new PaymentService(transactionRepository, billRepository, billService,
+                userRepository, userService, "", "https://qr.example.test/img", "VCB", "123456789", "Test Bank");
+        when(billRepository.findByIdForUpdate(12L))
+                .thenReturn(Optional.of(bill(12L, 42L, "RF001", 250_000d, BillStatus.UNPAID, LocalDate.now())));
+        when(userRepository.findByName("resident")).thenReturn(user(42L, false));
+
+        assertThrows(IllegalStateException.class, () -> unconfigured.createCheckout(12L, "resident"));
+        org.springframework.test.web.servlet.setup.MockMvcBuilders
+                .standaloneSetup(new com.example.demo.controller.PaymentController(unconfigured)).build()
+                .perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders
+                        .post("/api/payments/bills/12/checkout")
+                        .principal(new org.springframework.security.authentication.UsernamePasswordAuthenticationToken("resident", "")))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.status().isConflict());
+        verifyNoInteractions(transactionRepository);
+    }
+
+    @Test
     void checkoutCreatesPendingTransactionForBillRepresentative() {
         Bill bill = bill(12L, 42L, "RF001", 250_000d, BillStatus.UNPAID, LocalDate.now());
         when(billRepository.findByIdForUpdate(12L)).thenReturn(Optional.of(bill));

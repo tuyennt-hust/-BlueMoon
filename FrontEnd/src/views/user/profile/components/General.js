@@ -1,3 +1,4 @@
+import api from "services/apiConfig";
 // Chakra imports
 import { SimpleGrid, Text, useColorModeValue, Button, useDisclosure } from "@chakra-ui/react";
 // Custom components
@@ -53,74 +54,34 @@ export default function GeneralInformation(props) {
     fetchUserData();
   }, []);
 
-  const handleSubmit = async (formData) => {
+  const handleSubmit = async ({ oldPassword, newPassword }) => {
+    setError("");
     try {
-          // Lấy token từ local storage
-    const token = localStorage.getItem("token");
-    if (!token) {
-      setError(["No authentication token found"]);
-      return;
-    }
-      // Gửi yêu cầu GET để lấy userId
-      const responseGet = await fetch(`${API_BASE_URL}/api/user/change-password`, {
-        method: "GET",
-        headers: {
-          "Authorization": `Bearer ${token}`,
-          "Content-Type": "application/json"
-        }
+      await api.post("/user/change-password", { oldPassword, newPassword });
+      onClose();
+      toast({
+        title: "Changing Password Successful!",
+        status: "success",
+        duration: 4000,
+        isClosable: true,
       });
-      
-      if (!responseGet.ok) {
-        throw new Error("Failed to fetch userId");
-      }
-      
-      const dataGet = await responseGet.json();
-      
-      // Thêm userId vào formData
-      const updatedFormData = { ...formData, userId: dataGet.userId };
-      console.log("updatedFormData = ", updatedFormData)
-      
-      try {
-        const responsePost = await fetch(`${API_BASE_URL}/api/user/change-password`, {
-          method: "POST",
-          headers: {
-            "Authorization": `Bearer ${token}`,
-            "Content-Type": "application/json"
-          },
-          body: JSON.stringify(updatedFormData)
-        });
-      
-        // Đọc response body một lần
-        const responseData = await responsePost.json();
-        console.log("Response Data:", responseData);
-      
-        // Kiểm tra nếu request không thành công
-        if (!responsePost.ok) {
-          setError(responseData.error || "Có lỗi xảy ra!");
-          return;
-        }
-        onClose();
-      
-        // Xử lý khi đổi mật khẩu thành công
-        console.log("Password changed successfully:", responseData.message);
-        toast({
-          title: 'Changing Password Successful!',
-          status: 'success',
-          duration: 4000,
-          isClosable: true,
-      });
-      } catch (error) {
-        console.error("Lỗi khi gọi API:", error);
-        setError("Lỗi kết nối đến server!");
-      }
     } catch (error) {
-      console.error("Error in handleSubmit:", error);
-      setError(["An unexpected error occurred"]);
+      const status = error.response?.status;
+      if (status === 401) return;
+      if (status === 403) {
+        setError(["Bạn không có quyền đổi mật khẩu cho tài khoản này."]);
+        return;
+      }
+      const code = error.response?.data?.error;
+      if (status === 400) {
+        setError([code === "error_wrong_old_password"
+          ? "Mật khẩu hiện tại không đúng."
+          : "Thông tin mật khẩu không hợp lệ."]);
+        return;
+      }
+      setError(["Không đổi được mật khẩu. Vui lòng thử lại."]);
     }
   };
-  
-
-
 
   const textColorPrimary = useColorModeValue("secondaryGray.900", "white");
   const textColorSecondary = "gray.400";

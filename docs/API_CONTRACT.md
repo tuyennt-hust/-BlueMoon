@@ -22,6 +22,12 @@ Bootstrap chạy khi khởi động backend và mặc định tắt. Khi bật t
 
 Đăng nhập admin tiếp tục qua `POST /api/auth/login` với `ROLE_ADMIN` và quy ước HTTP hiện hành.
 
+### FINAL-03 — Đổi mật khẩu (DRAFT, TV1/TV5)
+
+`POST /api/user/change-password` và alias admin `POST /admin/change-password` đổi mật khẩu cho tài khoản đang xác thực. Body gồm `oldPassword` và `newPassword`. Client cũ có thể gửi `userId` của chính mình. ID khác trả `403`. Thiếu xác thực hợp lệ trả `401`. Mật khẩu hiện tại sai hoặc trường mật khẩu không hợp lệ trả `400` với mã lỗi trong `error`. Thành công trả `200` với `message: "success"`.
+
+Checkout SePay yêu cầu cấu hình QR, tài khoản nhận tiền và khóa xác thực webhook trước khi tạo giao dịch chờ. Thiếu cấu hình trả `409`. Trạng thái thanh toán tiếp tục cập nhật từ đối soát webhook hoặc nghiệp vụ xác nhận tay.
+
 ## API hiện thấy trong mã
 
 | Module / chủ trì | Method và đường dẫn | Quan sát từ báo cáo |
