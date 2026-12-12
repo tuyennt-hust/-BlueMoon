@@ -268,6 +268,25 @@ Worktree `target/int-07` ở detached HEAD `8461db3` sau khi fetch `origin/main`
 - **Build và diff.** `CI=false npm.cmd run build` thành công theo cấu hình workflow, có cảnh báo ESLint và source map. `git diff --check` đạt. Kiểm tra khoảng trắng của các file mới cũng đạt.
 - **Bàn giao.** [Yêu cầu truy vết](REQUIREMENTS_TRACEABILITY.md) và [Product Backlog](PRODUCT_BACKLOG.md) cập nhật cho MH-03, MH-04, MH-05, MH-06 và MH-08. Chỉ tiêu thống kê DRAFT chờ TV3/TV4/TV5 rà soát. Bản triển khai hiện nằm ở worktree riêng, chưa commit/push/merge. Không chạy migration, bật scheduler hay chỉnh dữ liệu phát triển.
 
+### 2026-12-12 — FINAL-02B, TV5 — cấu hình cấp quản trị viên đầu tiên
+
+- `AdminUserInitializer` thay tài khoản mặc định bằng quy trình cấp admin đầu tiên có profile và cờ bật. Tên, mật khẩu và email lấy từ môi trường. Giao dịch có khóa theo database, lưu hash BCrypt và giữ tài khoản hệ thống đã có. `UserRepository` cung cấp role đã lưu để dùng cùng quy tắc chuẩn hóa với xác thực.
+- `application.properties` yêu cầu cấu hình datasource theo môi trường. Hướng dẫn setup ghi cách cấp rồi xóa biến bootstrap và cách xử lý tài khoản từng dùng seed cũ. API contract DRAFT chờ TV1/TV5 rà soát. TV2 phối hợp phần hồ sơ liên kết.
+- Maven `-Dtest=AdminBootstrapIntegrationTests test` tái hiện lỗi seed admin trước sửa. Lượt `-Dtest=AdminBootstrapIntegrationTests,AdminEndpointSecurityIntegrationTest,AuthControllerTest,JwtAuthenticationFilterTest test` đạt 36 ca trên MySQL riêng. Ca `-Dtest=AdminBootstrapIntegrationTests#startupFailsWhenBootstrapProfileLacksAPassword test` đạt 1/1 khi chạy riêng sau chỉnh assertion. Các kết quả FINAL-02A đã nghiệm thu được dùng lại. Chưa chạy full regression, browser E2E hoặc SePay thực.
+
+### 2026-12-12 — FINAL-02A-FIX, TV5 — hóa đơn chưa trả sau chuyển căn
+
+- `UserController` và `UserService` thêm đường đọc hóa đơn chưa trả theo snapshot đại diện. Trang thanh toán nối kết quả vào danh sách hiện hành theo ID, hiển thị số căn lúc phát hành và mở được hóa đơn ở căn cũ từ thông báo. Contract và bối cảnh dự án ghi quyền truy cập mới. Admin đối soát hóa đơn chưa xác định được người đại diện.
+- Maven `-Dtest=LegacyDataAccessIntegrationTests#movedRepresentativeCanReadOnlyTheirUnpaidSnapshotBills+currentMembershipDoesNotExposeAnotherRepresentativesInvoiceOrUnattributedInvoices,HouseholdBillingIntegrationTests#restrictedAccessEndsOnlyAfterConfirmedBillsAndUnresolvedBillsAreCleared,PaymentIntegrationTests test` trên MySQL riêng đạt 5/5. Jest `npm.cmd test -- --watchAll=false --runInBand --silent --testTimeout=20000 --runTestsByPath src/views/user/payment/PaymentHistory.test.jsx src/views/user/payment/PaymentModal.test.js` đạt 16/16.
+- AUD-02 và AUD-14 dùng bằng chứng đã nghiệm thu. Chưa chạy trình duyệt đầu cuối hoặc SePay thực.
+
+### 2026-12-12 — FINAL-02A, TV5 — quyền truy cập căn hộ, hộ và hóa đơn legacy
+
+- Worktree ở main `49f85a8`. `HomeSecurity` yêu cầu quyền admin cho các API legacy của căn hộ, hóa đơn và bộ lọc cư dân toàn cục. `UserApartmentDetailController` lọc hóa đơn theo snapshot đại diện và phạm vi căn/hộ, giới hạn trường thành viên trả cho cư dân. Modal hồ sơ hiển thị các trường này. `HouseholdHeadChangeRequestService` kiểm tra hộ và membership cùng ngày theo múi giờ dự án, từ chối ngoài phạm vi bằng `403`.
+- `ApartmentAPIController` giữ `type: null` với dữ liệu legacy chưa xác định. `LegacyDataAccessIntegrationTests` tái hiện bốn lỗi trên baseline. Maven `-Dtest=<các lớp liên quan> test` với MySQL riêng xác minh nhánh admin, chi tiết căn, quyền theo snapshot và thanh toán. Lượt sau cập nhật mã đạt 22/22, các lớp hộ gia đình, đổi chủ hộ, đổi số căn và xác thực đã chạy đạt 50/50. Chạy lại riêng `LegacyDataAccessIntegrationTests` với fixture hai thành viên cùng hộ đạt 5/5.
+- Jest `npm.cmd test -- --watchAll=false --runInBand --silent --testTimeout=20000 --runTestsByPath …` đạt 31/31 qua sáu suite. Riêng `ApartmentList.test.jsx` chạy lại sau cập nhật modal đạt 3/3.
+- [API contract DRAFT](API_CONTRACT.md) ghi phạm vi và người duyệt. Đường liệt kê hóa đơn chưa trả cho đại diện đã chuyển căn nội bộ và việc đối soát hóa đơn thiếu snapshot còn chờ quyết định. Chưa chạy full regression, trình duyệt đầu cuối hoặc SePay thực. AUD-03 tiếp tục theo backlog riêng.
+
 ### 2026-12-12 — FINAL-01B, TV5 — bàn giao ứng viên tích hợp
 
 - Dùng `d86263c` làm cha để giữ lịch sử nhánh TV5 và dựng nội dung từ main `ba132f9` cộng bản vá FINAL-01A đã duyệt. Cả 25 blob khớp ứng viên trước khi cập nhật nhật ký và backlog. Giữ năm file local đang làm dở theo SHA-256.

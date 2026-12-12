@@ -57,10 +57,14 @@ $mvn = Get-ChildItem -LiteralPath $mavenCache -Recurse -Filter mvn.cmd -File |
 
 Kết quả `-version` cần ghi Maven 3.9.9 và Java 17. Nếu dùng cách gọi trực tiếp này, dùng `& $mvn.FullName spring-boot:run` thay cho Wrapper ở bước chạy.
 
-Đặt các biến ở terminal hoặc tạo `Backend/.env.local` dưới dạng `TÊN=giá_trị`. `DB_PASSWORD` phải khớp mật khẩu MySQL local. Đặt `APP_JWT_SECRET` là khóa HMAC ngẫu nhiên dạng Base64, tối thiểu 32 byte trước khi mã hóa. Dùng cùng khóa qua các lần chạy nếu muốn JWT đang dùng còn hợp lệ. Spring Boot cần nhận các biến trong tiến trình. Với file local, nạp các dòng liên quan mà không in giá trị:
+Đặt các biến ở terminal hoặc tạo `Backend/.env.local` dưới dạng `TÊN=giá_trị`. Cấp `DB_URL` và `DB_USERNAME` rõ ràng cho MySQL local. `DB_PASSWORD` phải khớp mật khẩu tài khoản đó. Đặt `APP_JWT_SECRET` là khóa HMAC ngẫu nhiên dạng Base64, tối thiểu 32 byte trước khi mã hóa. Dùng cùng khóa qua các lần chạy nếu muốn JWT đang dùng còn hợp lệ. Spring Boot cần nhận các biến trong tiến trình. Với file local, nạp các dòng liên quan mà không in giá trị:
 
 ```powershell
-$allowed = @('DB_URL', 'DB_USERNAME', 'DB_PASSWORD', 'APP_JWT_SECRET', 'MAIL_USERNAME', 'MAIL_PASSWORD')
+$allowed = @(
+    'DB_URL', 'DB_USERNAME', 'DB_PASSWORD', 'APP_JWT_SECRET', 'MAIL_USERNAME', 'MAIL_PASSWORD',
+    'BLUEMOON_BOOTSTRAP_ADMIN_ENABLED', 'BLUEMOON_BOOTSTRAP_ADMIN_USERNAME',
+    'BLUEMOON_BOOTSTRAP_ADMIN_PASSWORD', 'BLUEMOON_BOOTSTRAP_ADMIN_EMAIL'
+)
 Get-Content -LiteralPath .env.local | ForEach-Object {
     $name, $value = $_ -split '=', 2
     if ($name -in $allowed) {
@@ -76,6 +80,14 @@ Khởi động backend:
 ```powershell
 .\mvnw.cmd spring-boot:run
 ```
+
+### Tạo quản trị viên đầu tiên
+
+Bootstrap mặc định tắt. Chỉ bật khi chuẩn bị database chưa có tài khoản quản trị và trước khi mở truy cập vào hệ thống. Cấp các biến `BLUEMOON_BOOTSTRAP_ADMIN_*` từ kho bí mật của môi trường chạy hoặc từ file `Backend/.env.local` được giữ riêng trên máy. Dùng mật khẩu ngẫu nhiên riêng cho môi trường, ít nhất 16 ký tự và tối đa 72 byte UTF-8. Tên tài khoản từ 3 đến 64 ký tự ASCII, bắt đầu bằng chữ cái hoặc chữ số, có thể chứa dấu chấm, gạch ngang và gạch dưới. Dùng địa chỉ email thuộc quyền quản lý của đơn vị triển khai và chưa liên kết với hồ sơ khác.
+
+Thêm profile `admin-bootstrap` vào `SPRING_PROFILES_ACTIVE` của phiên chạy và khởi động một lần với `BLUEMOON_BOOTSTRAP_ADMIN_ENABLED=true`. Khi chưa có quản trị viên, ứng dụng tạo tài khoản với mật khẩu đã băm và hồ sơ liên kết trong cùng giao dịch. Cấu hình thiếu hoặc sai, bật ngoài profile cấp tài khoản, hoặc tên/email bị trùng khi cần tạo admin đầu tiên, sẽ làm khởi động thất bại. Tài khoản quản trị đã tồn tại được giữ nguyên, kể cả khi đang vô hiệu hóa.
+
+Sau khi xác nhận đăng nhập, bỏ các biến `BLUEMOON_BOOTSTRAP_ADMIN_*` khỏi môi trường chạy và gỡ profile `admin-bootstrap`. Nếu nạp file local trong PowerShell, xóa các dòng bootstrap khỏi file và mở phiên terminal mới trước khi khởi động lại. Việc sửa file không tự xóa các biến đã nạp vào tiến trình cũ. Với database đã từng được seed bởi bản cũ, người vận hành cần đổi thông tin xác thực của tài khoản seed hoặc vô hiệu hóa tài khoản đó qua quy trình quản trị trước khi đưa hệ thống vào sử dụng. Bản nâng cấp giữ dữ liệu tài khoản hiện có.
 
 ### Cấu hình SePay
 
@@ -184,11 +196,15 @@ INT-05B **STATIC VERIFIED**. GitHub Actions runtime **NOT RUN**, chờ INT-05C.
 
 | Biến | Bắt buộc | Mục đích |
 | --- | --- | --- |
-| `DB_URL` | Không, mặc định local | JDBC URL của MySQL |
-| `DB_USERNAME` | Không, mặc định `root` | Tài khoản MySQL |
+| `DB_URL` | Có | JDBC URL của MySQL theo môi trường |
+| `DB_USERNAME` | Có | Tài khoản MySQL theo môi trường |
 | `DB_PASSWORD` | Có | Mật khẩu MySQL |
 | `APP_JWT_SECRET` | Có | Khóa JWT dạng Base64, tối thiểu 256 bit |
 | `MAIL_USERNAME` | Không | Tài khoản gửi email OTP |
 | `MAIL_PASSWORD` | Không | Mật khẩu ứng dụng SMTP |
+| `BLUEMOON_BOOTSTRAP_ADMIN_ENABLED` | Không, mặc định `false` | Bật khởi tạo quản trị viên đầu tiên |
+| `BLUEMOON_BOOTSTRAP_ADMIN_USERNAME` | Khi bật bootstrap | Tên tài khoản quản trị đầu tiên |
+| `BLUEMOON_BOOTSTRAP_ADMIN_PASSWORD` | Khi bật bootstrap | Mật khẩu lấy từ kho bí mật hoặc cấu hình local riêng |
+| `BLUEMOON_BOOTSTRAP_ADMIN_EMAIL` | Khi bật bootstrap | Email cho hồ sơ quản trị liên kết |
 
 Khi triển khai ở nơi khác, cấu hình các biến tương ứng trong môi trường chạy; không dùng mật khẩu local mặc định.

@@ -119,6 +119,10 @@ export const columnsDataDevelopment = [
       accessor: "id",
     },
     {
+      Header: "Căn hộ lúc phát hành",
+      accessor: "apartmentNumber",
+    },
+    {
       Header: "BILL TYPE",
       accessor: "billType",
     },

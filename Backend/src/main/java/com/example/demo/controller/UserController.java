@@ -12,6 +12,7 @@ import com.example.demo.service.ResidentService;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.*;
 import com.example.demo.entity.ChangePasswordRequest;
 
@@ -79,11 +80,28 @@ public class UserController {
         }
 
         List<Map<String, Object>> bills = userService.getUnpaidBillsForRestrictedUser(principal.getName())
-                .stream().map(this::toLegacyBillResponse).toList();
+                .stream().map(this::toUnpaidBillResponse).toList();
         return ResponseEntity.ok(bills);
     }
 
-    private Map<String, Object> toLegacyBillResponse(Bill bill) {
+    @GetMapping("/assigned-unpaid-bills")
+    public ResponseEntity<?> getAssignedUnpaidBills(Authentication authentication) {
+        if (authentication == null || !authentication.isAuthenticated()) {
+            return ResponseEntity.status(HttpStatus.UNAUTHORIZED).build();
+        }
+        if (authentication.getAuthorities().stream().noneMatch(authority -> "ROLE_USER".equals(authority.getAuthority()))) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN).build();
+        }
+        User user = userService.findByName(authentication.getName());
+        if (user == null || !user.isActivation() || user.isResidentAccessRestricted() || user.getResidentId() == null) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN).build();
+        }
+
+        return ResponseEntity.ok(userService.findAssignedUnpaidBills(user.getResidentId())
+                .stream().map(this::toUnpaidBillResponse).toList());
+    }
+
+    private Map<String, Object> toUnpaidBillResponse(Bill bill) {
         Map<String, Object> response = new HashMap<>();
         response.put("id", bill.getId());
         response.put("apartmentNumber", bill.getApartmentNumber());

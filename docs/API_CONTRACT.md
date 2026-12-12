@@ -16,6 +16,12 @@ JWT mới và Spring Security dùng hai authority `ROLE_ADMIN` và `ROLE_USER`. 
 
 Với yêu cầu đến API được bảo vệ, thông tin xác thực thiếu hoặc không hợp lệ trả `401 Unauthorized`. Tài khoản đã xác thực nhưng thiếu quyền truy cập trả `403 Forbidden`. Mã lỗi riêng của `POST /api/auth/login` áp dụng theo mục Quy ước lỗi đăng nhập phía trên.
 
+### FINAL-02B — Bootstrap admin V1.0 (DRAFT, TV1/TV5 rà soát)
+
+Bootstrap chạy khi khởi động backend và mặc định tắt. Khi bật trong profile cấp tài khoản `admin-bootstrap`, backend kiểm tra cấu hình được cấp trước khi ghi, chỉ tạo quản trị viên đầu tiên và lưu mật khẩu đã băm. Tài khoản đã có được giữ nguyên. [Hướng dẫn cấp tài khoản và xử lý tài khoản seed cũ](../LOCAL_SETUP.md#tạo-quản-trị-viên-đầu-tiên)
+
+Đăng nhập admin tiếp tục qua `POST /api/auth/login` với `ROLE_ADMIN` và quy ước HTTP hiện hành.
+
 ## API hiện thấy trong mã
 
 | Module / chủ trì | Method và đường dẫn | Quan sát từ báo cáo |
@@ -25,10 +31,10 @@ Với yêu cầu đến API được bảo vệ, thông tin xác thực thiếu 
 | Mật khẩu / TV1 | `POST /api/auth/forgot-password`, `POST /api/auth/reset-password`, `GET/POST /api/user/change-password` | Nhánh OTP đặt lại và nhánh đổi mật khẩu trong hồ sơ. Rà ràng buộc với tài khoản hiện tại |
 | Hồ sơ / TV1 | `GET /api/user/home` | Dựa trên danh tính request, trả thông tin tài khoản và `resident`. Hồ sơ và payment dùng để đọc căn hộ |
 | Quản trị user / TV1, TV2 | `GET /api/admin/users`, `POST /api/admin/users/add`, `GET/POST /api/admin/users/edit/{id}`, `GET /api/admin/users/resident-info/{userId}`, `POST /api/admin/users/activate/{id}`, `POST /api/admin/users/deactivate/{id}`, `POST /api/admin/users/delete/{id}`, `POST /api/admin/users/batch/activate`, `POST /api/admin/users/batch/delete` | Đường quản trị tài khoản và cư dân. Kiểm tra thống nhất `id`, `userId` và `residentId` |
-| Căn hộ / TV2 | `GET /api/apartments/list`, `GET /api/apartments/filter`, `GET /api/apartments/floors`, `POST /api/apartments/batch-update-status` | Danh sách, lọc, tầng, trạng thái. Rà yêu cầu quyền admin cho thao tác ghi |
+| Căn hộ / TV2 | `GET /api/apartments/list`, `GET /api/apartments/filter`, `GET /api/apartments/floors`, `POST /api/apartments/batch-update-status` | API quản trị. Xem FINAL-02A dưới mục INT-R01 |
 | CRUD căn hộ / TV2 | `GET /api/admin/apartment-list`, `POST /api/admin/apartment-list/add-apartment`, `POST /api/admin/apartment-list/edit-apartment`, `GET /api/admin/apartment-list/edit-apartment/{id}`, `GET /api/admin/apartment-list/residents/{apartmentId}`, `DELETE /api/admin/apartment-list/delete/{id}` | API quản lý căn hộ và lấy dữ liệu cư dân theo ID căn hộ |
 | Hồ sơ căn hộ / TV2 | `GET /api/user/apartment-detail?apartmentNumber={apartmentNumber}` | Trả `apartment`, `residents`, `bills`. Cư dân có thể bỏ số căn để dùng căn của hộ đang cư trú. Admin tra theo số căn. Xem INT-R01 bên dưới |
-| Lọc cư dân / TV2 | `GET /api/residents/filter`, `GET /api/residents/admin/filter` | Bảng admin dùng nhánh admin. Cần kiểm tra quyền vì prefix khác `/api/admin/` |
+| Lọc cư dân / TV2 | `GET /api/residents/filter`, `GET /api/residents/admin/filter` | Cả hai yêu cầu `ROLE_ADMIN`. Bảng admin dùng nhánh `/admin/filter` |
 | Hóa đơn / TV3 | `GET/POST /api/admin/bills`, `GET/DELETE /api/admin/bills/{id}`, `PUT /api/admin/bills/edit/{id}`, `GET /api/bills/filter` | Danh sách, tạo, sửa, xóa và lọc. Soát nhất quán liên kết căn hộ và dữ liệu tiền/hạn |
 | Hóa đơn, mapping khác / TV3, TV4 | `GET /api/bills/list`, `GET/DELETE /api/bills/{id}`, `POST /api/bills/{id}/mark-paid` | Có mapping, chưa thấy consumer ở route React hiện hành theo báo cáo. Thống nhất với API quản trị trước khi gắn consumer |
 | Xác nhận tay / TV3, TV4 | `POST /api/admin/bills/{id}/confirm-payment` | `AdminBillController` gọi `BillService`. Có nhánh ghi nhận thủ công, chưa đối soát với SePay trong handler này |
@@ -204,15 +210,32 @@ Ghi theo mã tại `feature/tv3-billing` (`AdminFeeTypeController`, `AdminFeeCam
   - Thông báo thủ công của admin vẫn để `linkAPI = null`, không bị chuyển sang trang thanh toán.
 - **Quyền và trạng thái:** `billId` trên URL chỉ là gợi ý điều hướng. Quyền sở hữu và trạng thái hóa đơn do `POST /api/payments/bills/{billId}/checkout` kiểm tra (đại diện snapshot hoặc tài khoản giới hạn, chặn `PAID` và `CANCELLED`). TV4 đọc `billId` và hiển thị đúng hóa đơn hoặc trạng thái đã thanh toán.
 - **Thông báo cũ:** sau khi đánh dấu đã đọc, `/bills/{id}/payment` với ID số dương mở `/user/payment?billId={id}`. `/user/apartment-detail` thiếu định danh hóa đơn nên hiển thị hướng dẫn. Giá trị đã lưu được giữ lại.
-- **Trang thanh toán:** dùng căn hộ hiện hành từ API chi tiết căn hộ. Hóa đơn đích có snapshot đại diện phải khớp với cư dân. Tài khoản giới hạn tra `/api/user/legacy-bills`. Modal đóng và làm mới nếu hóa đơn không còn trong danh sách được cấp hoặc phiên mất quyền. Việc đóng modal ở hai trường hợp này không xác nhận giao dịch thành công.
+- **Trang thanh toán:** dùng căn hộ hiện hành từ API chi tiết căn hộ và bổ sung hóa đơn chưa trả từ `GET /api/user/assigned-unpaid-bills` theo ID hóa đơn. Bảng hiển thị số căn tại thời điểm phát hành. Link thông báo có thể mở hóa đơn được cấp theo snapshot của căn cũ. Tài khoản giới hạn tra `/api/user/legacy-bills`. Modal đóng và làm mới nếu hóa đơn không còn trong danh sách được cấp hoặc phiên mất quyền. Việc đóng modal ở hai trường hợp này không xác nhận giao dịch thành công.
 
 ### INT-R01 — Quyền đọc chi tiết căn hộ (DRAFT, TV1/TV2/TV5)
 
-`GET /api/user/apartment-detail` dùng thành viên Household còn hiệu lực của tài khoản theo ngày hiện tại và múi giờ dự án. Phản hồi `200` của cư dân chỉ gồm căn hiện hành, cư dân còn hiệu lực trong hộ và hóa đơn cùng hộ. Với hóa đơn legacy thiếu ID hộ, cả căn tại thời điểm phát hành và snapshot đại diện phải khớp. Các ID bill/cư dân trên `apartment` khớp tập bản ghi trả về.
+`GET /api/user/apartment-detail` dùng thành viên Household còn hiệu lực của tài khoản theo ngày hiện tại và múi giờ dự án. Phản hồi `200` của cư dân chỉ gồm căn hiện hành, cư dân còn hiệu lực trong hộ và các hóa đơn có snapshot đại diện trùng với cư dân đăng nhập. Hóa đơn phải thuộc căn hiện hành lúc phát hành và, nếu có ID hộ, phải thuộc hộ hiện hành. Các ID bill/cư dân trên `apartment` khớp tập bản ghi trả về.
 
+- Ứng viên trả danh sách thành viên còn hiệu lực cho mọi thành viên đủ điều kiện xem căn hiện hành. Mỗi mục `residents` gồm `id`, `fullName`, `householdRole`, `presenceStatus`. Phản hồi quản trị giữ cấu trúc hiện có.
 - Cư dân thiếu hồ sơ hoặc membership hiệu lực, có quyền giới hạn hoặc yêu cầu căn ngoài phạm vi nhận `403`. Request thiếu hoặc có thông tin xác thực không hợp lệ nhận `401` theo quy ước TV1.
 - Admin phải gửi `apartmentNumber`. Thiếu tham số trả `400`, số căn không tồn tại trả `404`.
-- Màn quản lý căn hộ hiện gọi `GET /api/apartments/list`. `GET /api/admin/apartment-list` là mapping riêng. FINAL-02 sẽ rà quyền truy cập dữ liệu các API đọc legacy theo vai trò và căn hộ.
+
+### FINAL-02A — Quyền đọc dữ liệu và căn hộ legacy (DRAFT, TV1/TV2/TV3/TV4/TV5)
+
+| API | Phạm vi |
+|---|---|
+| `/api/apartments/list`, `/api/apartments/filter`, `/api/apartments/floors` | `ROLE_ADMIN`. Danh sách và lọc trả `type: null` nếu dữ liệu cũ thiếu loại căn. |
+| `/api/bills/list`, `/api/bills/filter`, `/api/bills/{id}` | `ROLE_ADMIN`. API lịch sử dành cho cư dân vẫn áp dụng quyền theo snapshot riêng. |
+| `GET /api/user/assigned-unpaid-bills` | Tài khoản cư dân thường đang hoạt động, có liên kết cư dân. Trả `200` với mảng hóa đơn `UNPAID` có snapshot đại diện trùng với cư dân xác thực, kể cả khi đã chuyển căn. Nếu không có hóa đơn phù hợp, trả mảng rỗng. |
+| `/api/admin/apartments/{apartmentId}/households`, `/api/admin/households/{householdId}/members` | `ROLE_ADMIN`. |
+| `GET /api/residents/filter` | `ROLE_ADMIN`. Kết quả legacy có dữ liệu cư dân và liên kết căn hộ. |
+| `GET /api/user/households/head-change-eligibility`, `POST /api/user/households/{householdId}/head-change-requests` | Hộ và membership phải còn hiệu lực. Yêu cầu ngoài phạm vi hoặc hộ không tồn tại trả cùng `403`. |
+
+Thông tin xác thực thiếu hoặc không hợp lệ trả `401`. Tài khoản đã xác thực nhưng thiếu quyền trả `403`.
+
+- Theo chính sách FINAL-02A-FIX, thành viên hiện hành chỉ xem thông tin cơ bản của người cùng hộ. Khi chuyển căn, quyền đọc hóa đơn lịch sử dựa vào snapshot lúc phát hành. API hóa đơn chỉ trả trường hóa đơn, gồm số căn tại thời điểm phát hành, và giữ quyền đọc hồ sơ căn/hộ ở API chi tiết riêng. Tài khoản giới hạn tiếp tục dùng `/api/user/legacy-bills`. Checkout giữ bộ kiểm tra hiện có.
+- Thiếu snapshot hoặc dữ liệu không đủ để xác định một đại diện thì cư dân không được xem. Admin đối soát trường hợp này. TV2/TV3 duyệt quy trình đối soát.
+- TV1/TV2/TV3/TV4/TV5 rà contract theo module. TV1/TV2/TV5 duyệt điều kiện yêu cầu đổi đại diện.
 
 ### INT-07B — Thống kê khoản thu theo kỳ (DRAFT, TV3/TV4/TV5)
 
