@@ -1,3 +1,4 @@
+import { useAuthRequest } from 'services/useAuthRequest';
 /* eslint-disable */
 /*!
   _   _  ___  ____  ___ ________  _   _   _   _ ___   
@@ -108,91 +109,38 @@ function SignIn() {
     return `${minutes}:${secs < 10 ? '0' : ''}${secs}`;
   };
 
-  const handleSend = async () => { 
+  const authRequest = useAuthRequest(30);
+  const handleSend = () => authRequest.run(async () => {
     const username = localStorage.getItem('username'); // Lấy username từ localStorage
 
     if (!username) {
-        return;
+      setError('Hãy bắt đầu lại từ trang quên mật khẩu.');
+      return;
     }
-
-    const requestBody = { username:username , email: email, newPassword: newPassword, otp:OTP }; // Tạo object chứa thông tin cần gửi
-
+    setError('');
+    const requestBody = { username, email, newPassword, otp: OTP };
     try {
-        const response = await fetch(`${API_BASE_URL}/api/auth/reset-password`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            credentials: 'include', 
-            body: JSON.stringify(requestBody), 
-        });
-
-        const data = await response.json();
-
-        if (data.message === 'Password changed successfully') {
-            toast({
-                title: 'Password Reset Successful!',
-                status: 'success',
-                duration: 1000,
-                isClosable: true,
-            });
-
-            localStorage.clear();
-            setTimeout(() => {
-                navigate('/auth/sign-in');
-            }, 2000);
-      }else if (resendData.message === 'Phiên đăng ký đã hết hạn!') {
-        toast({
-            title: 'Verification Failed!',
-            description: 'Session is outdated',
-            status: 'error',
-            duration: 2000,
-            isClosable: true,
-          });
-  
-        localStorage.clear();
-        setTimeout(() => {
-          navigate('/auth/sign-up');
-        }, 2000);
-      }
-      else if (resendData.message === 'OTP không đúng. Vui lòng thử lại!!') {
-        toast({
-            title: 'Verification Failed!',
-            description: 'OTP is wrong. Please try again!',
-            status: 'error',
-            duration: 2000,
-            isClosable: true,
-          });
-  
-      }
-       else {
-        toast({
-          title: 'Verification Failed!',
-          description: 'Session is outdated',
-          status: 'error',
-          duration: 2000,
-          isClosable: true,
-        });
-
-          
-        localStorage.clear();
-        setTimeout(() => {
-          navigate('/auth/sign-up');
-        }, 2000);
-      }
-    } catch {
-      toast({
-        title: 'Connection Error!',
-        description: 'Please try again.',
-        status: 'error',
-        duration: 2000,
-        isClosable: true,
-
+      const response = await fetch(`${API_BASE_URL}/api/auth/reset-password`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify(requestBody),
       });
+      if (authRequest.handleRateLimit(response)) return;
+      const data = await response.json();
+      if (!response.ok || data.success !== true) {
+        setError(response.status === 400
+          ? 'Mã OTP hoặc thông tin xác minh không hợp lệ. Vui lòng kiểm tra và thử lại.'
+          : 'Không thể đặt lại mật khẩu. Vui lòng thử lại sau.');
+        return;
+      }
+      toast({ title: 'Đã đặt lại mật khẩu', status: 'success', isClosable: true });
       localStorage.clear();
-      setTimeout(() => {
-        navigate('/auth/sign-up');
-      }, 2000);
+      navigate('/auth/sign-in');
+    } catch {
+      setError('Không thể kết nối. Vui lòng thử lại sau.');
     }
-  };
+  });
   return (
     <DefaultAuth illustrationBackground={illustration} image={illustration}>
       <Flex
@@ -210,7 +158,7 @@ function SignIn() {
       >
         <Box me="auto">
           <Heading color={textColor} fontSize="36px" mb="10px">
-            OTP Verification
+            Xác minh mã OTP
           </Heading>
           <Text
             mb="36px"
@@ -219,7 +167,7 @@ function SignIn() {
             fontWeight="400"
             fontSize="md"
           >
-            Enter the OPT from your email to reset your password!
+            Nhập mã OTP trong email để đặt lại mật khẩu.
           </Text>
         </Box>
         <Flex
@@ -325,7 +273,7 @@ function SignIn() {
               w="100%"
               h="50"
               mb="24px"
-              onClick={handleSend}
+              onClick={handleSend} isDisabled={authRequest.isBlocked} isLoading={authRequest.isPending}
             >
               Đặt lại mật khẩu
             </Button>
@@ -338,7 +286,7 @@ function SignIn() {
             mt="0px"
           >
             <Text color={textColorDetails} fontWeight="400" fontSize="14px">
-              Not registered yet?
+              Chưa có tài khoản?
               <NavLink to="/auth/sign-up">
                 <Text
                   color={textColorBrand}
@@ -346,13 +294,16 @@ function SignIn() {
                   ms="5px"
                   fontWeight="500"
                 >
-                  Create an Account
+                  Đăng ký
                 </Text>
               </NavLink>
             </Text>
           </Flex>
+          {authRequest.rateLimitMessage && (
+            <Text role="alert" color="ink" mb={3}>{authRequest.rateLimitMessage}</Text>
+          )}
           {error && (
-            <Text color="red.500" mt="10px" fontSize="md" fontWeight="bold">
+            <Text role="alert" color="red.500" mt="10px" fontSize="md" fontWeight="bold">
               <WarningIcon boxSize={4} color="red.500" mr={2} />{' '}
               {/* Icon cảnh báo */}
               {error}

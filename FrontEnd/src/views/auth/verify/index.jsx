@@ -1,3 +1,4 @@
+import { useAuthRequest } from 'services/useAuthRequest';
 /* eslint-disable */
 /*!
   _   _  ___  ____  ___ ________  _   _   _   _ ___   
@@ -105,7 +106,8 @@ function SignIn() {
     return `${minutes}:${secs < 10 ? '0' : ''}${secs}`;
   };
 
-  const handleSend = async () => {
+  const authRequest = useAuthRequest(30);
+  const handleSend = () => authRequest.run(async () => {
     const requestBody = { otp: OTP }; // Create a JSON object containing the OTP
   
     try {
@@ -116,6 +118,7 @@ function SignIn() {
         body: JSON.stringify(requestBody), // ✅ Send OTP to the server
       });
   
+      if (authRequest.handleRateLimit(resendResponse)) return;
       const resendData = await resendResponse.json();
       
       if (resendData.message === 'Xác thực thành công!') {
@@ -127,13 +130,11 @@ function SignIn() {
         });
   
         localStorage.clear();
-        setTimeout(() => {
-          navigate('/auth/sign-in');
-        }, 2000);
+        navigate('/auth/sign-in');
       }else if (resendData.message === 'Phiên đăng ký đã hết hạn!') {
         toast({
-            title: 'Verification Failed!',
-            description: 'Session is outdated',
+            title: 'Không xác minh được',
+            description: 'Phiên xác minh đã hết hạn.',
             status: 'error',
             duration: 2000,
             isClosable: true,
@@ -146,8 +147,8 @@ function SignIn() {
       }
       else if (resendData.message === 'OTP không đúng. Vui lòng thử lại!!') {
         toast({
-            title: 'Verification Failed!',
-            description: 'OTP is wrong. Please try again!',
+            title: 'Không xác minh được',
+            description: 'Mã OTP không đúng. Vui lòng thử lại.',
             status: 'error',
             duration: 2000,
             isClosable: true,
@@ -156,8 +157,8 @@ function SignIn() {
       }
        else {
         toast({
-          title: 'Verification Failed!',
-          description: 'Session is outdated',
+          title: 'Không xác minh được',
+          description: 'Phiên xác minh đã hết hạn.',
           status: 'error',
           duration: 2000,
           isClosable: true,
@@ -171,35 +172,42 @@ function SignIn() {
       }
     } catch {
       toast({
-        title: 'Connection Error!',
-        description: 'Please try again later.',
+        title: 'Không thể kết nối',
+        description: 'Vui lòng thử lại sau.',
         status: 'error',
         duration: 2000,
         isClosable: true,
 
       });
     }
-  };
-  const handleResend = async () => {
-    const resendResponse = await fetch(
-      `${API_BASE_URL}/api/auth/resend-otp`,
-      {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        credentials: 'include', // Đảm bảo session được gửi đi
-      },
-    );
-    const resendData = await resendResponse.json();
-    if (resendData.message === 'OTP đã được gửi lại!') {
-      toast({
-        title: 'Registration Successful!',
-        status: 'success',
-        duration: 1000,
-        isClosable: true,
-      });
-      setOtpTimer(240);
+  });
+  const resendRequest = useAuthRequest(300);
+  const handleResend = () => resendRequest.run(async () => {
+    try {
+      const resendResponse = await fetch(
+        `${API_BASE_URL}/api/auth/resend-otp`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          credentials: 'include', // Đảm bảo session được gửi đi
+        },
+      );
+      if (resendRequest.handleRateLimit(resendResponse)) return;
+      if (!resendResponse.ok) throw new Error();
+      const resendData = await resendResponse.json();
+      if (resendData.message === 'OTP đã được gửi lại!') {
+        toast({
+          title: 'Đã gửi lại mã OTP',
+          status: 'success',
+          duration: 1000,
+          isClosable: true,
+        });
+        setOtpTimer(240);
+      }
+    } catch {
+      toast({ title: 'Không gửi lại được mã OTP. Vui lòng thử lại.', status: 'error' });
     }
-  };
+  });
 
   return (
     <DefaultAuth illustrationBackground={illustration} image={illustration}>
@@ -218,7 +226,7 @@ function SignIn() {
       >
         <Box me="auto">
           <Heading color={textColor} fontSize="36px" mb="10px">
-            OTP Verification
+            Xác minh mã OTP
           </Heading>
           <Text
             mb="36px"
@@ -227,7 +235,7 @@ function SignIn() {
             fontWeight="400"
             fontSize="md"
           >
-            Enter the OPT from your email to sign up!
+            Nhập mã OTP trong email để xác minh tài khoản.
           </Text>
         </Box>
         <Flex
@@ -271,21 +279,21 @@ function SignIn() {
             <Flex justifyContent="space-between" align="center" mb="24px">
               <FormControl display="flex" alignItems="center">
                 <Text color="red.500" fontSize="sm" fontWeight="500">
-                  OTP expires in: {formatTime(otpTimer)}
+                  Mã OTP hết hạn sau {formatTime(otpTimer)}
                 </Text>
               </FormControl>
-              <Text
+              <Button
+                variant="ghost"
                 color={textColorBrand}
-                fontSize="sm"
-                w="124px"
-                fontWeight="500"
-                as="button"
+                size="sm"
+                minH="touchTarget"
                 type="button"
-                onClick={handleResend} // ✅ Đặt onClick đúng chỗ
-                cursor="pointer" // Thêm hiệu ứng chuột
+                onClick={handleResend}
+                isDisabled={resendRequest.isBlocked}
+                isLoading={resendRequest.isPending}
               >
                 Gửi lại mã OTP
-              </Text>
+              </Button>
             </Flex>
             <Button
               fontSize="sm"
@@ -294,7 +302,7 @@ function SignIn() {
               w="100%"
               h="50"
               mb="24px"
-              onClick={handleSend}
+              onClick={handleSend} isDisabled={authRequest.isBlocked} isLoading={authRequest.isPending}
             >
               Xác minh
             </Button>
@@ -307,7 +315,7 @@ function SignIn() {
             mt="0px"
           >
             <Text color={textColorDetails} fontWeight="400" fontSize="14px">
-              Not registered yet?
+              Chưa có tài khoản?
               <NavLink to="/auth/sign-up">
                 <Text
                   color={textColorBrand}
@@ -315,11 +323,17 @@ function SignIn() {
                   ms="5px"
                   fontWeight="500"
                 >
-                  Create an Account
+                  Đăng ký
                 </Text>
               </NavLink>
             </Text>
           </Flex>
+          {resendRequest.rateLimitMessage && (
+            <Text role="alert" color="ink" mb={3}>{resendRequest.rateLimitMessage}</Text>
+          )}
+          {authRequest.rateLimitMessage && (
+            <Text role="alert" color="ink" mb={3}>{authRequest.rateLimitMessage}</Text>
+          )}
           {error && (
             <Text color="red.500" mt="10px" fontSize="md" fontWeight="bold">
               <WarningIcon boxSize={4} color="red.500" mr={2} />{' '}

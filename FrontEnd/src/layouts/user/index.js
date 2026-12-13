@@ -1,5 +1,5 @@
 // Chakra imports
-import { Portal, Box, useDisclosure } from '@chakra-ui/react';
+import { Box } from '@chakra-ui/react';
 import Footer from 'components/footer/FooterAdmin.js';
 // Layout components
 import Navbar from 'components/navbar/NavbarAdmin.js';
@@ -12,7 +12,6 @@ import {userRoutes} from 'routes.js';
 export default function Dashboard(props) {
   const { ...rest } = props;
   // states and functions
-  const [fixed] = useState(false);
   const [toggleSidebar, setToggleSidebar] = useState(false);
   // functions for changing the states from components
   const getRoute = () => {
@@ -96,7 +95,6 @@ export default function Dashboard(props) {
     });
   };
   document.documentElement.dir = 'ltr';
-  const { onOpen } = useDisclosure();
   document.documentElement.dir = 'ltr';
   console.log("User Routes:", userRoutes);
   return (
@@ -123,27 +121,19 @@ export default function Dashboard(props) {
             transitionProperty="top, bottom, width"
             transitionTimingFunction="linear, linear, ease"
           >
-            <Portal>
-              <Box>
-                <Navbar
-                  onOpen={onOpen}
-                  logoText={'Horizon UI Dashboard PRO'}
-                  brandText={getActiveRoute(userRoutes)}
-                  secondary={getActiveNavbar(userRoutes)}
-                  message={getActiveNavbarText(userRoutes)}
-                  fixed={fixed}
-                  {...rest}
-                />
-              </Box>
-            </Portal>
+            <Navbar
+              brandText={getActiveRoute(userRoutes)}
+              secondary={getActiveNavbar(userRoutes)}
+              message={getActiveNavbarText(userRoutes)}
+            />
 
             {getRoute() ? (
               <Box
+                as="main"
+                minW={0}
                 mx="auto"
                 p={{ base: '20px', md: '30px' }}
-                pe="20px"
                 minH="100vh"
-                pt="50px"
               >
                 <Routes>
                   {getRoutes(userRoutes)}
