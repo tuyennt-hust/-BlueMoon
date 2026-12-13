@@ -30,7 +30,11 @@ Checkout SePay yêu cầu cấu hình QR, tài khoản nhận tiền và khóa x
 
 ## API hiện thấy trong mã
 
-Ghi nhận DRAFT của FINAL-05C, chờ TV1/TV5 review. Hai mục đích OTP có bộ đếm riêng. OTP hết hạn sau năm phút. Bộ đếm hết hạn sau năm phút tính từ lượt gửi được chấp nhận gần nhất. Giới hạn và tiêu thụ OTP được thực thi trong tiến trình backend V1.0.
+**Chính sách OTP V1.0 — TV5 phê duyệt theo phương án B.** Quyết định áp dụng cho HEAD `55126a64603b97aaafe68071065a16d8c8567162` với CI `49052008477`. TV5 chịu trách nhiệm nghiệm thu tích hợp. Review của TV1 với tư cách phụ trách OTP và bên gọi API còn chờ ghi nhận trong PR trước khi merge. [Biên bản phê duyệt trên PR #19](https://github.com/tuyennt-hust/-BlueMoon/pull/19#issuecomment-7663855725)
+
+Đăng ký và đặt lại mật khẩu dùng mã và bộ đếm riêng. OTP hết hạn sau năm phút và chỉ dùng một lần. Hệ thống tiêu thụ mã sau khi cập nhật tài khoản thành công. Tối đa ba lượt gửi theo định danh và mục đích, vượt hạn mức trả HTTP `429`. Hạn mức được khôi phục sau năm phút tính từ lượt gửi được chấp nhận gần nhất.
+
+V1.0 chạy một JVM backend. Khóa và cache OTP có phạm vi nội tiến trình. Thông báo UI riêng cho HTTP `429` chuyển FINAL-06. Nghiệm thu gửi email thật và delivery SePay thật vẫn **BLOCKED**.
 
 | Module / chủ trì | Method và đường dẫn | Quan sát từ báo cáo |
 |---|---|---|
