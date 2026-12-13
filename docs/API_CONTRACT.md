@@ -30,11 +30,17 @@ Checkout SePay yêu cầu cấu hình QR, tài khoản nhận tiền và khóa x
 
 ## API hiện thấy trong mã
 
+**Chính sách OTP V1.0 — TV5 phê duyệt theo phương án B.** Quyết định áp dụng cho HEAD `55126a64603b97aaafe68071065a16d8c8567162` với CI `49052008477`. TV5 chịu trách nhiệm nghiệm thu tích hợp. Review của TV1 với tư cách phụ trách OTP và bên gọi API còn chờ ghi nhận trong PR trước khi merge. [Biên bản phê duyệt trên PR #19](https://github.com/tuyennt-hust/-BlueMoon/pull/19#issuecomment-7663855725)
+
+Đăng ký và đặt lại mật khẩu dùng mã và bộ đếm riêng. OTP hết hạn sau năm phút và chỉ dùng một lần. Hệ thống tiêu thụ mã sau khi cập nhật tài khoản thành công. Tối đa ba lượt gửi theo định danh và mục đích, vượt hạn mức trả HTTP `429`. Hạn mức được khôi phục sau năm phút tính từ lượt gửi được chấp nhận gần nhất.
+
+V1.0 chạy một JVM backend. Khóa và cache OTP có phạm vi nội tiến trình. Thông báo UI riêng cho HTTP `429` chuyển FINAL-06. Nghiệm thu gửi email thật và delivery SePay thật vẫn **BLOCKED**.
+
 | Module / chủ trì | Method và đường dẫn | Quan sát từ báo cáo |
 |---|---|---|
 | Auth / TV1 | `POST /api/auth/login` | `AuthController` xác thực và trả JWT. UI lưu token và chọn route |
-| Đăng ký / TV1 | `POST /api/auth/register`, `GET /api/auth/send-otp`, `POST /api/auth/resend-otp`, `POST /api/auth/verify-otp` | Dữ liệu tạm giữ trong session. UI đăng ký gọi gửi lại và xác minh. Chưa thấy route hiện hành gọi GET gửi OTP |
-| Mật khẩu / TV1 | `POST /api/auth/forgot-password`, `POST /api/auth/reset-password`, `GET/POST /api/user/change-password` | Nhánh OTP đặt lại và nhánh đổi mật khẩu trong hồ sơ. Rà ràng buộc với tài khoản hiện tại |
+| Đăng ký / TV1 | `POST /api/auth/register`, `GET /api/auth/send-otp`, `POST /api/auth/resend-otp`, `POST /api/auth/verify-otp` | Dữ liệu tạm giữ trong session. Hai endpoint gửi dùng chung hạn mức ba lượt cho email đăng ký và trả `429` khi vượt hạn mức. OTP được tiêu thụ sau khi tạo tài khoản thành công |
+| Mật khẩu / TV1 | `POST /api/auth/forgot-password`, `POST /api/auth/reset-password`, `GET/POST /api/user/change-password` | OTP đặt lại gắn với tài khoản và email hồ sơ. Gửi OTP đặt lại trả `429` khi vượt ba lượt. Lưu mật khẩu thành công tiêu thụ OTP. Đổi mật khẩu trong hồ sơ dùng tài khoản của phiên hiện tại |
 | Hồ sơ / TV1 | `GET /api/user/home` | Dựa trên danh tính request, trả thông tin tài khoản và `resident`. Hồ sơ và payment dùng để đọc căn hộ |
 | Quản trị user / TV1, TV2 | `GET /api/admin/users`, `POST /api/admin/users/add`, `GET/POST /api/admin/users/edit/{id}`, `GET /api/admin/users/resident-info/{userId}`, `POST /api/admin/users/activate/{id}`, `POST /api/admin/users/deactivate/{id}`, `POST /api/admin/users/delete/{id}`, `POST /api/admin/users/batch/activate`, `POST /api/admin/users/batch/delete` | Đường quản trị tài khoản và cư dân. Kiểm tra thống nhất `id`, `userId` và `residentId` |
 | Căn hộ / TV2 | `GET /api/apartments/list`, `GET /api/apartments/filter`, `GET /api/apartments/floors`, `POST /api/apartments/batch-update-status` | API quản trị. Xem FINAL-02A dưới mục INT-R01 |

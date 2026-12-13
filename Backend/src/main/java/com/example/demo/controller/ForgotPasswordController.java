@@ -2,6 +2,7 @@ package com.example.demo.controller;
 
 import com.example.demo.service.OTPService;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
@@ -18,8 +19,10 @@ public class ForgotPasswordController {
         try {
             boolean sent = otpService.sendResetPasswordOTP(request.getUsername());
             return ResponseEntity.ok(new ApiResponse("OTP sent successfully", sent));
+        } catch (OTPService.ResendLimitException e) {
+            return ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS).body(new ApiResponse(e.getMessage(), false));
         } catch (RuntimeException e) {
-            return ResponseEntity.badRequest().body(new ApiResponse(e.getMessage(), false));
+            return ResponseEntity.badRequest().body(new ApiResponse("Không gửi được mã OTP.", false));
         }
     }
 

@@ -51,6 +51,9 @@ import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
 class HouseholdServiceTest {
+    private static final Clock PROJECT_CLOCK =
+            Clock.fixed(Instant.parse("2026-12-12T17:05:00Z"), ZoneId.of("Asia/Ho_Chi_Minh"));
+
     @Mock private ApartmentRepository apartmentRepository;
     @Mock private ResidentRepository residentRepository;
     @Mock private HouseholdRepository householdRepository;
@@ -64,7 +67,7 @@ class HouseholdServiceTest {
     void injectEntityManager() {
         householdService = new HouseholdService(apartmentRepository, residentRepository, householdRepository,
                 householdMemberRepository, representativeHistoryRepository,
-                Clock.system(ZoneId.of("Asia/Ho_Chi_Minh")));
+                PROJECT_CLOCK);
         ReflectionTestUtils.setField(householdService, "entityManager", entityManager);
     }
 
@@ -103,7 +106,7 @@ class HouseholdServiceTest {
 
     @Test
     void createHouseholdDuringContinuousApartmentOccupancyStillWaitsForFeeVerification() {
-        LocalDate startDate = LocalDate.now().plusDays(10);
+        LocalDate startDate = LocalDate.now(PROJECT_CLOCK).plusDays(10);
         Apartment apartment = apartment(7L);
         Resident headResident = resident(12L);
 
@@ -223,7 +226,7 @@ class HouseholdServiceTest {
 
     @Test
     void approvingHeadChangeClosesOldHistoryAndStartsNewHistoryAtSameTimestamp() {
-        LocalDate today = LocalDate.now();
+        LocalDate today = LocalDate.now(PROJECT_CLOCK);
         Household household = household(30L, apartment(7L), today.minusDays(20));
         Resident oldResident = resident(12L);
         Resident nextResident = resident(13L);
@@ -266,7 +269,7 @@ class HouseholdServiceTest {
 
     @Test
     void cannotAppointRepresentativeWhoseStayEndsBeforeAnotherMemberLeaves() {
-        LocalDate today = LocalDate.now();
+        LocalDate today = LocalDate.now(PROJECT_CLOCK);
         Household household = household(30L, apartment(7L), today.minusDays(20));
         Resident oldResident = resident(12L);
         Resident nextResident = resident(13L);
@@ -297,7 +300,7 @@ class HouseholdServiceTest {
 
     @Test
     void cancellingFutureResidenceRestoresOnlyExplicitlyLinkedPreviousStay() {
-        LocalDate startDate = LocalDate.now().plusDays(10);
+        LocalDate startDate = LocalDate.now(PROJECT_CLOCK).plusDays(10);
         LocalDate previousEndDate = startDate.minusDays(1);
         Apartment apartment = apartment(7L);
         Household futureHousehold = household(30L, apartment(8L), startDate);
@@ -381,7 +384,7 @@ class HouseholdServiceTest {
 
     @Test
     void cancellingTransferFailsBeforeRestoringSourceHouseholdWhenNextHouseholdOverlaps() {
-        LocalDate startDate = LocalDate.now().plusDays(10);
+        LocalDate startDate = LocalDate.now(PROJECT_CLOCK).plusDays(10);
         LocalDate previousEndDate = startDate.minusDays(1);
         Apartment sourceApartment = apartment(7L);
         Apartment destinationApartment = apartment(8L);
@@ -419,7 +422,7 @@ class HouseholdServiceTest {
 
     @Test
     void endingLegacyHouseholdWithoutRepresentativeHistoryDoesNotInventHistory() {
-        LocalDate today = LocalDate.now();
+        LocalDate today = LocalDate.now(PROJECT_CLOCK);
         Apartment apartment = apartment(7L);
         Household household = household(30L, apartment, today.minusDays(20));
         Resident resident = resident(12L);
