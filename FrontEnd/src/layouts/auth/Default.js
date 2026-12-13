@@ -1,64 +1,43 @@
-// Chakra imports
-import { Box, Flex, Icon, Text } from "@chakra-ui/react";
-import PropTypes from "prop-types";
-import React from "react";
-import Footer from "components/footer/FooterAuth";
-import FixedPlugin from "components/fixedPlugin/FixedPlugin";
-// Custom components
-import { NavLink } from "react-router-dom";
-// Assets
-import { FaChevronLeft } from "react-icons/fa";
+import { Box, Flex, Grid, IconButton, useColorMode } from '@chakra-ui/react';
+import PropTypes from 'prop-types';
+import React from 'react';
+import Footer from 'components/footer/FooterAuth';
+import { IoMdMoon, IoMdSunny } from 'react-icons/io';
 
-function AuthIllustration(props) {
-  const { children, illustrationBackground } = props;
-  // Chakra color mode
+export default function AuthIllustration({ children, illustrationBackground }) {
+  const { colorMode, toggleColorMode } = useColorMode();
+  const dark = colorMode === 'dark';
   return (
-    <Flex position='relative' h='max-content'>
-      <Flex
-        h={{
-          sm: "initial",
-          md: "unset",
-          lg: "100vh",
-          xl: "97vh",
-        }}
-        w='100%'
-        maxW={{ md: "66%", lg: "1313px" }}
-        mx='auto'
-        pt={{ sm: "50px", md: "0px" }}
-        px={{ lg: "30px", xl: "0px" }}
-        ps={{ xl: "70px" }}
-        justifyContent='start'
-        direction='column'>
-        {children}
-        <Box
-          display={{ base: "none", md: "block" }}
-          h='100%'
-          minH='100vh'
-          w={{ lg: "50vw", "2xl": "44vw" }}
-          position='absolute'
-          right='0px'>
-          <Flex
-            bg={`url(${illustrationBackground})`}
-            justify='center'
-            align='end'
-            w='100%'
-            h='100%'
-            bgSize='cover'
-            bgPosition='50%'
-            position='absolute'
-            borderBottomLeftRadius={{ lg: "120px", xl: "200px" }}></Flex>
+    <Grid minH="100vh" templateColumns={{ base: 'minmax(0, 1fr)', xl: 'minmax(0, 3fr) minmax(0, 2fr)' }}>
+      <Flex as="main" direction="column" minW={0} px={{ base: 4, md: 8 }}>
+        <IconButton
+          alignSelf="flex-end"
+          mt={3}
+          minW="touchTarget"
+          minH="touchTarget"
+          variant="ghost"
+          aria-label={dark ? 'Bật giao diện sáng' : 'Bật giao diện tối'}
+          icon={dark ? <IoMdSunny /> : <IoMdMoon />}
+          onClick={toggleColorMode}
+        />
+        <Box flex={1} w="100%" maxW="670px" mx="auto">
+          {children}
         </Box>
         <Footer />
       </Flex>
-      <FixedPlugin />
-    </Flex>
+      <Box
+        aria-hidden="true"
+        display={{ base: 'none', xl: 'block' }}
+        bgImage={`url(${illustrationBackground})`}
+        bgSize="cover"
+        bgPosition="center"
+        borderBottomLeftRadius="120px"
+      />
+    </Grid>
   );
 }
-// PROPS
 
 AuthIllustration.propTypes = {
+  children: PropTypes.node,
   illustrationBackground: PropTypes.string,
-  image: PropTypes.any,
 };
-
-export default AuthIllustration;

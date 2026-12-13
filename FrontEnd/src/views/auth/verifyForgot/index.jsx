@@ -240,7 +240,7 @@ function SignIn() {
               color={textColor}
               display="flex"
             >
-              OTP Code<Text color={brandStars}>*</Text>
+              Mã OTP<Text color={brandStars}>*</Text>
             </FormLabel>
             <InputGroup size="md">
               <Input
@@ -262,7 +262,7 @@ function SignIn() {
             <Flex justifyContent="space-between" align="center" mb="24px">
               <FormControl display="flex" alignItems="center">
                 <Text color="red.500" fontSize="sm" fontWeight="500">
-                  OTP expires in: {formatTime(otpTimer)}
+                  Mã OTP hết hạn sau {formatTime(otpTimer)}
                 </Text>
               </FormControl>
             </Flex>

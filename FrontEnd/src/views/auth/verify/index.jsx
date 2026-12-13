@@ -123,7 +123,7 @@ function SignIn() {
       
       if (resendData.message === 'Xác thực thành công!') {
         toast({
-          title: 'Registration Successful!',
+          title: 'Đã xác minh tài khoản',
           status: 'success',
           duration: 1000,
           isClosable: true,
@@ -145,7 +145,7 @@ function SignIn() {
           navigate('/auth/sign-up');
         }, 2000);
       }
-      else if (resendData.message === 'OTP không đúng. Vui lòng thử lại!!') {
+      else if (resendData.message === 'OTP không đúng. Vui lòng thử lại!') {
         toast({
             title: 'Không xác minh được',
             description: 'Mã OTP không đúng. Vui lòng thử lại.',
@@ -257,7 +257,7 @@ function SignIn() {
               color={textColor}
               display="flex"
             >
-              OTP Code<Text color={brandStars}>*</Text>
+              Mã OTP<Text color={brandStars}>*</Text>
             </FormLabel>
             <InputGroup size="md">
               <Input

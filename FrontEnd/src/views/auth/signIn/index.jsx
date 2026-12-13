@@ -108,7 +108,7 @@ function SignIn() {
       if (tokenPayload) {
 
         toast({
-          title: "You are logged in before!",
+          title: "Bạn đã đăng nhập",
           description: "Đang mở trang tổng quan.",
           status: "info",
           duration: 2000,
@@ -161,18 +161,22 @@ function SignIn() {
 
       if (!response.ok) {
         if (response.status === 401 || data?.code === "AUTH_INVALID_CREDENTIALS") {
-          throw new Error("Tên đăng nhập hoặc mật khẩu không đúng.");
+          setError("Tên đăng nhập hoặc mật khẩu không đúng.");
+          return;
         }
-        throw new Error(data?.message || "Không thể đăng nhập. Vui lòng thử lại.");
+        setError("Không thể đăng nhập. Vui lòng thử lại.");
+        return;
       }
 
       if (!data || typeof data.token !== "string") {
-        throw new Error("Invalid authentication response.");
+        setError("Phản hồi đăng nhập không hợp lệ.");
+        return;
       }
 
       const tokenPayload = getLoginTokenPayload(data.token);
       if (!tokenPayload) {
-        throw new Error("Invalid or expired token.");
+        setError("Phiên đăng nhập không hợp lệ hoặc đã hết hạn.");
+        return;
       }
 
       localStorage.setItem("token", data.token);
@@ -188,10 +192,10 @@ function SignIn() {
         });
         navigate(tokenPayload.role === "ROLE_ADMIN" ? "/admin/data-tables" : "/user/profile");
       } catch {
-        setError("Token decoding error. Token may be invalid.");
+        setError("Không thể xác minh phiên đăng nhập.");
       }
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Không thể đăng nhập. Vui lòng thử lại.");
+    } catch {
+      setError("Không thể kết nối. Vui lòng thử lại sau.");
     }
   });
 
