@@ -1,4 +1,37 @@
-# BlueMoon — INT-04A/B
+# BlueMoon — Bảo mật dependency
+
+## FINAL-05D — V1.0
+
+Baseline `1c28bdc1dd7d72cea8b8a754936893e4d2eb76bc`. TV5 điều phối. Đo với Java 17, Maven 3.9.9, Node 24 và npm 10.8.2 cho cài đặt theo lockfile.
+
+| Nguồn và đơn vị đếm | Baseline | Ứng viên |
+|---|---|---|
+| npm audit, mục package gồm ảnh hưởng bắc cầu | 68: 1 critical, 17 high, 46 moderate, 4 low | 67: 0 critical, 16 high, 47 moderate, 4 low |
+| Maven tree + OSV, ID advisory có thể cùng CVE | 234 tọa độ, 35 bị ảnh hưởng, 143 ID | 235 tọa độ, 17 bị ảnh hưởng, 32 ID: 3 critical, 10 high, 19 moderate theo nguồn OSV |
+
+Các bảng chi tiết theo phiên bản, scope, direct/transitive, advisory, bản sửa và rủi ro kiểm thử nằm trong `target/final-05/05D-npm-findings.csv` và `05D-maven-findings.csv` của hồ sơ local. Tổng npm và OSV đo theo đơn vị khác nhau.
+
+### Đã xử lý
+
+- Spring Boot 3.4.3 → 3.5.16 cùng Java 17, Security 6.4.3 → 6.5.11 và Connector/J 9.1.0 → 9.7.0. BlueMoon gọi BCrypt và dùng Mail auto-configuration với STARTTLS. Nhóm CVE-2025-22228/22234 và CVE-2026-40992 đã nằm ngoài dải bị ảnh hưởng sau nâng. Hồi quy auth/OTP/JWT và khởi động JDBC đã đạt. [BCrypt](https://spring.io/security/cve-2025-22228/) · [Hồi quy BCrypt](https://spring.io/security/cve-2025-22234/) · [Mail](https://spring.io/security/cve-2026-40992/) · [Yêu cầu hệ thống Boot](https://docs.spring.io/spring-boot/3.5/system-requirements.html)
+- Tomcat 10.1.63 và Jackson BOM 2.21.8 được ghim đồng nhất cho nhóm artifact tương ứng. OSV trên cây ứng viên không còn các mục Tomcat và Jackson được ghi nhận ở lượt trung gian. Đây là dependency runtime dùng cho HTTP và JSON. Giữ các patch cùng nhánh để giảm rủi ro tương thích. [Tomcat 10.1](https://tomcat.apache.org/security-10.html) · [Jackson release notes](https://github.com/FasterXML/jackson-databind/blob/3.x/release-notes/VERSION-2.x)
+- Override `sockjs → websocket-driver` từ 0.7.5 lên 0.8.3. Đây là transport của chuỗi dev server CRA. Lockfile chỉ đổi mục driver và thông tin tùy thuộc của nó. Audit xóa mục critical của driver. SockJS `/info` và WebSocket echo hợp lệ qua loopback đạt. [CVE-2026-140004](https://github.com/advisories/GHSA-v36f-rjg3-3v46) · [CVE-2026-144302](https://github.com/advisories/GHSA-pgmr-8h6h-x8vv)
+
+### Còn mở
+
+| Nhóm | Phạm vi thấy trong V1 và xử lý tiếp |
+|---|---|
+| Spring Web MVC 6.2.19, CVE-2026-47890 và CVE-2026-47884 | OSV/GitHub đánh critical, Spring đánh low/medium và nêu điều kiện SSE view fragments hoặc XsltView. Rà mã không thấy hai đường dùng trong V1. Bản OSS được nêu là 7.0.9, vượt nhánh Framework của Boot 3.5. [SSE](https://spring.io/security/cve-2026-47890/) · [XsltView](https://spring.io/security/cve-2026-47884/) |
+| Netty handler 4.1.135.Final, CVE-2026-75595 và HTTP transitive | Critical ở cây dependency. Điều kiện chính là listener Netty dùng mTLS và chọn context theo SNI. Backend V1 đã chạy bằng Tomcat và chưa thấy listener đó. Nếu dùng Netty trên đường mạng, cần nâng BOM 4.1 có vá và kiểm tra Redis/gRPC trước triển khai. [Advisory SNI](https://github.com/advisories/GHSA-c4c3-7fpv-j4q5) · [Netty releases](https://github.com/netty/netty/releases) |
+| POI/iText, Commons IO, Log4j, Guava, gRPC và Apache HTTP | Còn trong classpath backend. Đã thấy POI xuất workbook; chưa xác minh đường nhận tài liệu không tin cậy, Log4j server hoặc gRPC listener trong ứng dụng. Giữ các mục chưa phân tích hết ở trạng thái mở. Rà bản sửa ở inventory và dùng fixture xuất file/client trước khi nâng. |
+| React Router và CRA | React Router 6.30.6 là runtime CSR, còn advisory matching; 7.18.3 là mức vá công bố cho vấn đề theo dõi, cần regression đầy đủ với major 7. CRA có các mục build/dev/test khác và được khai báo trong dependencies, nên npm audit không đại diện mức lộ của bundle tĩnh. V1 dùng dev server loopback. [Route matching](https://github.com/advisories/GHSA-x8j4-g9rr-8j87) · [CRA](https://react.dev/blog/2025/02/14/sunsetting-create-react-app) |
+| Image và dịch vụ ngoài | Scout quét digest MySQL local `dda33f32…` với bộ lọc critical/high, trả 5 critical và 40 high. Bốn critical thuộc Go stdlib theo SBOM, một thuộc Certifi. Chưa xác định khả năng tiếp cận trên luồng MySQL của V1 và chưa thay image. Log `05D-scout-mysql.log` chứa CVE và bản sửa. Còn thiếu scan image backend triển khai theo digest. Email thật và SePay thật BLOCKED. |
+
+### Nhật ký kiểm chứng FINAL-05D
+
+Backend 100/100 test mục tiêu, đóng gói PASS, JAR cuối khởi động với Hibernate validate và runner chỉ trên `bluemoon_final05_test`. Probe chưa xác thực trả 401. Frontend `npm ci` PASS, 116/116 Jest, production build PASS có cảnh báo, smoke Chrome đưa route admin về đăng nhập. Không chạy full suite local. Bộ CI GitHub kiểm tra rộng hơn vì BOM thay đổi. Năm file local và nhật ký công việc đang có được giữ nguyên.
+
+## Lịch sử INT-04A/B
 
 Ngày 06/12/2026. TV5 thực hiện trên `feature/tv5-integration`, baseline `25de229d74015e3582402702580900154edf5fad`. Công cụ dùng trong lượt này gồm Node.js 24.23.0, npm 11.21.3, npm 10.8.2 để đối chiếu cài sạch, Temurin 17.0.21.1, Maven 3.9.9 và Maven Dependency Plugin 3.8.1. Node trong hướng dẫn local vẫn là baseline lịch sử 20.18.0.
 
