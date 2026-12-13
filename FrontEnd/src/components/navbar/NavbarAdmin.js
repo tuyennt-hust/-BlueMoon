@@ -1,131 +1,40 @@
-// Chakra Imports
-import { Box, Breadcrumb, BreadcrumbItem, BreadcrumbLink, Flex, Heading, Text, useColorModeValue } from '@chakra-ui/react';
+import { Box, Breadcrumb, BreadcrumbItem, BreadcrumbLink, Flex, Heading, Text } from '@chakra-ui/react';
 import { Link, useLocation } from 'react-router-dom';
 import PropTypes from 'prop-types';
-import React, { useState, useEffect } from 'react';
+import React from 'react';
 import AdminNavbarLinks from 'components/navbar/NavbarLinksAdmin';
 
-export default function AdminNavbar(props) {
-	const { pathname } = useLocation();
-	const homeRoute = pathname.startsWith('/admin') ? '/admin/data-tables' : '/user/profile';
-	const [ scrolled, setScrolled ] = useState(false);
+export default function AdminNavbar({ secondary, message, brandText }) {
+  const { pathname } = useLocation();
+  const homeRoute = pathname.startsWith('/admin') ? '/admin/data-tables' : '/user/profile';
 
-	useEffect(() => {
-		window.addEventListener('scroll', changeNavbar);
-
-		return () => {
-			window.removeEventListener('scroll', changeNavbar);
-		};
-	});
-
-	const { secondary, message, brandText } = props;
-
-	// Here are all the props that may change depending on navbar's type or state.(secondary, variant, scrolled)
-	let mainText = useColorModeValue('navy.700', 'white');
-	let secondaryText = useColorModeValue('gray.700', 'white');
-	let navbarPosition = 'fixed';
-	let navbarFilter = 'none';
-	let navbarBackdrop = 'blur(20px)';
-	let navbarShadow = 'none';
-	let navbarBg = useColorModeValue('rgba(244, 247, 254, 0.2)', 'rgba(11,20,55,0.5)');
-	let navbarBorder = 'transparent';
-	let secondaryMargin = '0px';
-	let paddingX = '15px';
-	let gap = '0px';
-	const changeNavbar = () => {
-		if (window.scrollY > 1) {
-			setScrolled(true);
-		} else {
-			setScrolled(false);
-		}
-	};
-
-	return (
-		<Box
-			position={navbarPosition}
-			boxShadow={navbarShadow}
-			bg={navbarBg}
-			borderColor={navbarBorder}
-			filter={navbarFilter}
-			backdropFilter={navbarBackdrop}
-			backgroundPosition='center'
-			backgroundSize='cover'
-			borderRadius='16px'
-			borderWidth='1.5px'
-			borderStyle='solid'
-			transitionDelay='0s, 0s, 0s, 0s'
-			transitionDuration=' 0.25s, 0.25s, 0.25s, 0s'
-			transition-property='box-shadow, background-color, filter, border'
-			transitionTimingFunction='linear, linear, linear, linear'
-			alignItems={{ xl: 'center' }}
-			display={secondary ? 'block' : 'flex'}
-			minH='75px'
-			justifyContent={{ xl: 'center' }}
-			lineHeight='25.6px'
-			mx='auto'
-			mt={secondaryMargin}
-			pb='8px'
-			right={{ base: '12px', md: '30px', lg: '30px', xl: '30px' }}
-			px={{
-				sm: paddingX,
-				md: '10px'
-			}}
-			ps={{
-				xl: '12px'
-			}}
-			pt='8px'
-			top={{ base: '12px', md: '16px', lg: '20px', xl: '20px' }}
-			w={{
-				base: 'calc(100vw - 6%)',
-				md: 'calc(100vw - 8%)',
-				lg: 'calc(100vw - 6%)',
-				xl: 'calc(100vw - 350px)',
-				'2xl': 'calc(100vw - 365px)'
-			}}>
-			<Flex
-				w='100%'
-				flexDirection={{
-					sm: 'column',
-					md: 'row'
-				}}
-				alignItems={{ xl: 'center' }}
-				mb={gap}>
-				<Box mb={{ sm: '8px', md: '0px' }}>
-					<Breadcrumb>
-						<BreadcrumbItem color={secondaryText} fontSize='sm' mb='5px'>
-							<BreadcrumbLink as={Link} to={homeRoute} color={secondaryText}>
-								Tổng quan
-							</BreadcrumbLink>
-						</BreadcrumbItem>
-
-						<BreadcrumbItem isCurrentPage color={secondaryText} fontSize='sm' mb='5px'>
-							<Text aria-current="page">{brandText}</Text>
-						</BreadcrumbItem>
-					</Breadcrumb>
-					{/* Here we create navbar brand, based on route name */}
-					<Heading as="h1" color={mainText} fontSize={{ base: '2xl', md: '3xl' }}>
-						{brandText}
-					</Heading>
-				</Box>
-				<Box ms='auto' w={{ sm: '100%', md: 'unset' }}>
-					<AdminNavbarLinks
-						onOpen={props.onOpen}
-						logoText={props.logoText}
-						secondary={props.secondary}
-						fixed={props.fixed}
-						scrolled={scrolled}
-					/>
-				</Box>
-			</Flex>
-			{secondary ? <Text color='white'>{message}</Text> : null}
-		</Box>
-	);
+  return (
+    <Box as="header" bg="surface" borderBottomWidth="1px" borderColor="hairline"
+      px={{ base: 5, md: '30px' }} py={{ base: 3, md: 4 }}>
+      <Flex justify="space-between" align={{ base: 'start', md: 'center' }}
+        direction={{ base: 'column', md: 'row' }} gap={3}>
+        <Box minW={0}>
+          <Breadcrumb color="mutedInk" fontSize="sm" mb={1}>
+            <BreadcrumbItem>
+              <BreadcrumbLink as={Link} to={homeRoute}>Tổng quan</BreadcrumbLink>
+            </BreadcrumbItem>
+            <BreadcrumbItem isCurrentPage>
+              <Text aria-current="page">{brandText}</Text>
+            </BreadcrumbItem>
+          </Breadcrumb>
+          <Heading as="h1" color="ink" fontSize={{ base: 'xl', md: '2xl' }}>
+            {brandText}
+          </Heading>
+        </Box>
+        <Box flexShrink={0} maxW="100%"><AdminNavbarLinks secondary={secondary} /></Box>
+      </Flex>
+      {secondary && message ? <Text color="mutedInk" mt={2}>{message}</Text> : null}
+    </Box>
+  );
 }
 
 AdminNavbar.propTypes = {
-	brandText: PropTypes.string,
-	variant: PropTypes.string,
-	secondary: PropTypes.bool,
-	fixed: PropTypes.bool,
-	onOpen: PropTypes.func
+  brandText: PropTypes.string,
+  message: PropTypes.string,
+  secondary: PropTypes.bool,
 };

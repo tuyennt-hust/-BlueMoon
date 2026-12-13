@@ -34,7 +34,6 @@ export default function GeneralInformation(props) {
   useEffect(() => {
     const fetchUserData = async () => {
       try {
-        console.log('Đang fetch');
         const token = localStorage.getItem("token");
         const response = await fetch(`${API_BASE_URL}/api/user/home`, {
           method: "GET",
@@ -44,7 +43,6 @@ export default function GeneralInformation(props) {
           }
         });
         const rawData = await response.json();
-        console.log('rawData = ', rawData);
         setUser(rawData.resident);
       } catch (error) {
         console.error("Error fetching user data:", error);
@@ -60,7 +58,7 @@ export default function GeneralInformation(props) {
       await api.post("/user/change-password", { oldPassword, newPassword });
       onClose();
       toast({
-        title: "Changing Password Successful!",
+        title: "Đã đổi mật khẩu",
         status: "success",
         duration: 4000,
         isClosable: true,
@@ -99,7 +97,7 @@ export default function GeneralInformation(props) {
         mb='4px'>
         Thông tin cá nhân
       </Text>
-      <SimpleGrid columns='2' gap='20px'>
+      <SimpleGrid columns={{ base: 1, md: 2, lg: 1, '2xl': 2 }} gap={4}>
           <Information boxShadow={cardShadow} title='Họ và tên' value={user.fullName} />
           <Information boxShadow={cardShadow} title='Email' value={user.email} />
           <Information boxShadow={cardShadow} title='Điện thoại' value={user.phone} />

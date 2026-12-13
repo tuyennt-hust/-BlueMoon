@@ -1,3 +1,4 @@
+import { useAuthRequest } from 'services/useAuthRequest';
 /* eslint-disable */
 /*!
   _   _  ___  ____  ___ ________  _   _   _   _ ___   
@@ -85,82 +86,29 @@ function SignIn() {
   const [OTP, setOTP] = useState('');
   const [error, setError] = useState('');
 
-  const handleSend = async () => {
-    const requestBody = { username: OTP }; // Create a JSON object containing the OTP
-  
+  const authRequest = useAuthRequest(300);
+  const handleSend = () => authRequest.run(async () => {
+    setError('');
     try {
-      const resendResponse = await fetch(`${API_BASE_URL}/api/auth/forgot-password`, {
+      const response = await fetch(`${API_BASE_URL}/api/auth/forgot-password`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        credentials: 'include', // Ensure session is sent
-        body: JSON.stringify(requestBody), // ✅ Send OTP to the server
+        credentials: 'include',
+        body: JSON.stringify({ username: OTP }),
       });
-  
-      const resendData = await resendResponse.json();
-      
-      if (resendData.message === 'OTP sent successfully') {
-        toast({
-          title: 'Username Verification Successful!',
-          description: 'Sending OTP code to your email',
-          status: 'success',
-          duration: 1000,
-          isClosable: true,
-        });
-  
-        localStorage.setItem('username', OTP);
-        setTimeout(() => {
-          navigate('/auth/verify-forgot-password');
-        }, 2000);
-      }else if (resendData.message === 'Phiên đăng ký đã hết hạn!') {
-        toast({
-            title: 'Verification Failed!',
-            description: 'Session is outdated',
-            status: 'error',
-            duration: 2000,
-            isClosable: true,
-          });
-  
-        localStorage.clear();
-        setTimeout(() => {
-          navigate('/auth/sign-up');
-        }, 2000);
+      if (authRequest.handleRateLimit(response)) return;
+      const data = await response.json();
+      if (!response.ok || data.success !== true) {
+        setError('Không gửi được mã OTP. Vui lòng kiểm tra tên đăng nhập và thử lại.');
+        return;
       }
-      else if (resendData.message === 'OTP không đúng. Vui lòng thử lại!!') {
-        toast({
-            title: 'Verification Failed!',
-            description: 'OTP is wrong. Please try again!',
-            status: 'error',
-            duration: 2000,
-            isClosable: true,
-          });
-  
-      }
-       else {
-        toast({
-          title: 'Verification Failed!',
-          description: 'Session is outdated',
-          status: 'error',
-          duration: 2000,
-          isClosable: true,
-        });
-
-          
-        localStorage.clear();
-        setTimeout(() => {
-          navigate('/auth/sign-up');
-        }, 2000);
-      }
+      toast({ title: 'Đã gửi mã OTP', description: 'Kiểm tra email để lấy mã xác minh.', status: 'success' });
+      localStorage.setItem('username', OTP);
+      navigate('/auth/verify-forgot-password');
     } catch {
-      toast({
-        title: 'Connection Error!',
-        description: 'Please try again later.',
-        status: 'error',
-        duration: 2000,
-        isClosable: true,
-
-      });
+      setError('Không thể kết nối. Vui lòng thử lại sau.');
     }
-  };
+  });
 
   return (
     <DefaultAuth illustrationBackground={illustration} image={illustration}>
@@ -236,7 +184,7 @@ function SignIn() {
               w="100%"
               h="50"
               mb="24px"
-              onClick={handleSend}
+              onClick={handleSend} isDisabled={authRequest.isBlocked} isLoading={authRequest.isPending}
             >
               Gửi mã xác minh
             </Button>
@@ -249,7 +197,7 @@ function SignIn() {
             mt="0px"
           >
             <Text color={textColorDetails} fontWeight="400" fontSize="14px">
-              Not registered yet?
+              Chưa có tài khoản?
               <NavLink to="/auth/sign-up">
                 <Text
                   color={textColorBrand}
@@ -257,13 +205,16 @@ function SignIn() {
                   ms="5px"
                   fontWeight="500"
                 >
-                  Create an Account
+                  Đăng ký
                 </Text>
               </NavLink>
             </Text>
           </Flex>
+          {authRequest.rateLimitMessage && (
+            <Text role="alert" color="ink" mb={3}>{authRequest.rateLimitMessage}</Text>
+          )}
           {error && (
-            <Text color="red.500" mt="10px" fontSize="md" fontWeight="bold">
+            <Text role="alert" color="red.500" mt="10px" fontSize="md" fontWeight="bold">
               <WarningIcon boxSize={4} color="red.500" mr={2} />{' '}
               {/* Icon cảnh báo */}
               {error}

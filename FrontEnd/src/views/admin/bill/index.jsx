@@ -25,9 +25,9 @@ const API_BASE_URL = process.env.REACT_APP_API_BASE_URL;
 
 export default function Settings() {
   return (
-    <Box pt={{ base: "130px", md: "80px", xl: "80px" }}>
+    <Box minW={0}>
       {/* isLazy + keepMounted: chỉ gọi API khi mở tab lần đầu và giữ trạng thái khi chuyển tab. */}
-      <Tabs variant="soft-rounded" colorScheme="brand" isLazy lazyBehavior="keepMounted">
+      <Tabs variant="soft-rounded" colorScheme="blue" isLazy lazyBehavior="keepMounted">
         <TabList mb="20px" flexWrap="wrap" gap="2">
           <Tab>Hóa đơn &amp; Lập lô định kỳ</Tab>
           <Tab>Danh mục khoản thu</Tab>

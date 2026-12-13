@@ -1,3 +1,4 @@
+import { useAuthRequest } from 'services/useAuthRequest';
 /* eslint-disable */
 /*!
   _   _  ___  ____  ___ ________  _   _   _   _ ___   
@@ -87,13 +88,14 @@ function SignUp() {
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
 
-  const handleSignUp = async () => {
+  const authRequest = useAuthRequest(300);
+  const handleSignUp = () => authRequest.run(async () => {
     // Reset lỗi ban đầu, đặt error là mảng rỗng
     setError([]);
   
     // Kiểm tra name và password có giá trị không
     if (!name.trim() || !password.trim()) {
-      setError(['Username and password must not be empty.']);
+      setError(['Vui lòng nhập tên đăng nhập và mật khẩu.']);
       return;
     }
   
@@ -121,6 +123,7 @@ function SignUp() {
         credentials: 'include', // 🔥 QUAN TRỌNG: Đảm bảo gửi session cookie
       });
     
+      if (authRequest.handleRateLimit(response)) return;
       const rawData = await response.json(); // Parse JSON từ backend
       // Nếu đăng ký thành công, chuyển hướng
       if (rawData.message === 'User saved to session successfully!') {
@@ -130,30 +133,26 @@ function SignUp() {
           headers: { 'Content-Type': 'application/json' },
           credentials: 'include', // Đảm bảo session được gửi đi
       });
+      if (authRequest.handleRateLimit(resendResponse)) return;
+      if (!resendResponse.ok) throw new Error('Không gửi được mã xác minh.');
       toast({
-        title: 'Registration Successful!',
-        description: 'Sending OTP...',
+        title: 'Đăng ký thành công',
+        description: 'Đang gửi mã OTP.',
         status: 'success',
         duration: 4000,
         isClosable: true,
     });
 
   
-      await resendResponse.json();
-      if (!resendResponse.ok) {
-        throw new Error('Unable to send verification code.');
-      }
         localStorage.clear();
-        setTimeout(() => {
-          navigate('/auth/verify');
-        }, 2000);
+        navigate('/auth/verify');
     
         return;
       }else{
         const errorMessages =
         rawData && typeof rawData === 'object' && rawData.errors
           ? Object.values(rawData.errors) // Extract all error messages
-          : ['Verification failed'];
+          : ['Không xác minh được thông tin đăng ký'];
           setError(errorMessages); // Store errors as an array for UI mapping
           return; // Exit without throwing to avoid duplicate error logs
       }
@@ -175,7 +174,7 @@ function SignUp() {
         setError([errorMessage]);
       }
     }
-  };
+  });
   
   return (
     <DefaultAuth illustrationBackground={illustration} image={illustration}>
@@ -203,7 +202,7 @@ function SignUp() {
             fontWeight="400"
             fontSize="md"
           >
-            Enter your information to sign up!
+            Nhập thông tin để tạo tài khoản cư dân.
           </Text>
         </Box>
         <Flex
@@ -349,7 +348,7 @@ function SignUp() {
                   w="100%"
                   h="50"
                   mb="24px"
-                  onClick={handleSignUp}
+                  onClick={handleSignUp} isDisabled={authRequest.isBlocked} isLoading={authRequest.isPending}
                 >
                   Đăng ký
                 </Button>
@@ -430,7 +429,10 @@ function SignUp() {
                   <option value="male">Male</option>
                   <option value="female">Female</option>
                 </Select>
-{error && (
+{authRequest.rateLimitMessage && (
+            <Text role="alert" color="ink" mb={3}>{authRequest.rateLimitMessage}</Text>
+          )}
+          {error && (
   <Box ms="4px" mb="8px">
     {error.map((errMsg, index) => (
       <Text key={index} fontSize="sm" fontWeight="bold" color="red.500" display="flex" alignItems="center">

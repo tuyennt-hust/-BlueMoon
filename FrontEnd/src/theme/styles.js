@@ -1,8 +1,8 @@
 export const globalStyles = {
   sizes: { touchTarget: "44px" },
   fonts: {
-    body: '"Be Vietnam Pro", "Segoe UI", system-ui, sans-serif',
-    heading: '"Be Vietnam Pro", "Segoe UI", system-ui, sans-serif',
+    body: '"Segoe UI", system-ui, "Noto Sans", Arial, sans-serif',
+    heading: '"Segoe UI", system-ui, "Noto Sans", Arial, sans-serif',
   },
   semanticTokens: {
     colors: {

@@ -1,3 +1,4 @@
+import { useAuthRequest } from 'services/useAuthRequest';
 /* eslint-disable */
 /*!
   _   _  ___  ____  ___ ________  _   _   _   _ ___   
@@ -108,7 +109,7 @@ function SignIn() {
 
         toast({
           title: "You are logged in before!",
-          description: "You will be redirected shortly...",
+          description: "Đang mở trang tổng quan.",
           status: "info",
           duration: 2000,
           isClosable: true,
@@ -129,12 +130,13 @@ function SignIn() {
   }, [navigate, toast]);
 
 
-  const handleLogin = async () => {
+  const authRequest = useAuthRequest(30);
+  const handleLogin = () => authRequest.run(async () => {
     setError("");
 
     // Check if name and password have values
     if (!name.trim() || !password.trim()) {
-      setError("Username and password must not be empty.");
+      setError("Vui lòng nhập tên đăng nhập và mật khẩu.");
       return;
     }
 
@@ -147,6 +149,7 @@ function SignIn() {
         body: JSON.stringify(requestBody),
       });
 
+      if (authRequest.handleRateLimit(response)) return;
       const rawData = await response.text();
 
       let data;
@@ -158,9 +161,9 @@ function SignIn() {
 
       if (!response.ok) {
         if (response.status === 401 || data?.code === "AUTH_INVALID_CREDENTIALS") {
-          throw new Error("Username or password is incorrect.");
+          throw new Error("Tên đăng nhập hoặc mật khẩu không đúng.");
         }
-        throw new Error(data?.message || "Unable to sign in.");
+        throw new Error(data?.message || "Không thể đăng nhập. Vui lòng thử lại.");
       }
 
       if (!data || typeof data.token !== "string") {
@@ -177,28 +180,20 @@ function SignIn() {
       try {
         // 🔹 Hiển thị thông báo thành công
         toast({
-          title: "Login succesful!",
-          description: "You will be redirected shortly...",
+          title: "Đăng nhập thành công",
+          description: "Đang mở trang tổng quan.",
           status: "success",
           duration: 2000, // 2 giây
           isClosable: true,
         });
-        setTimeout(() => {
-          if (tokenPayload.role === "ROLE_ADMIN") {
-            navigate("/admin/data-tables");
-          } else if (tokenPayload.role === "ROLE_USER") {
-            navigate("/user/profile");
-          } else {
-            setError("Invalid role");
-          }
-        }, 2000);
+        navigate(tokenPayload.role === "ROLE_ADMIN" ? "/admin/data-tables" : "/user/profile");
       } catch {
         setError("Token decoding error. Token may be invalid.");
       }
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Unable to sign in.");
+      setError(err instanceof Error ? err.message : "Không thể đăng nhập. Vui lòng thử lại.");
     }
-  };
+  });
 
   return (
     <DefaultAuth illustrationBackground={illustration} image={illustration}>
@@ -327,7 +322,7 @@ function SignIn() {
               w='100%'
               h='50'
               mb='24px'
-              onClick={handleLogin}>
+              onClick={handleLogin} isDisabled={authRequest.isBlocked} isLoading={authRequest.isPending}>
               Đăng nhập
             </Button>
           </FormControl>
@@ -350,6 +345,9 @@ function SignIn() {
               </NavLink>
             </Text>
           </Flex>
+          {authRequest.rateLimitMessage && (
+            <Text role="alert" color="ink" mb={3}>{authRequest.rateLimitMessage}</Text>
+          )}
           {error && (
             <Text color='red.500' mt='10px' fontSize='md' fontWeight='bold'>
               <WarningIcon boxSize={4} color="red.500" mr={2} /> {/* Icon cảnh báo */}

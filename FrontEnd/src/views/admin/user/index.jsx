@@ -50,7 +50,7 @@ export default function Settings() {
   }, [fetchComplaintData]);
 
   return (
-    <Box pt={{ base: "130px", md: "80px", xl: "80px" }}>
+    <Box minW={0}>
       <SimpleGrid
         mb="20px"
         columns={{ sm: 1, md: 1 }}

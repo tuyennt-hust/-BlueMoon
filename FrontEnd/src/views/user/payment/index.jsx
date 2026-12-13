@@ -226,7 +226,7 @@ function PaymentPage({ requestedBillId }) {
   const formatDateTime = (value) => value ? new Date(value).toLocaleString("vi-VN") : "—";
 
   return (
-    <Box pt={{ base: "130px", md: "80px", xl: "80px" }}>
+    <Box minW={0}>
       {billNotice && (
         <Alert status={billNotice.status} mb="20px">
           <AlertIcon />
