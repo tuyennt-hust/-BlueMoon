@@ -8,9 +8,63 @@ Các file `.env` thật và giá trị môi trường chỉ dùng trên máy cá
 | --- | --- |
 | JDK | Eclipse Temurin 17.0.21.1. Dùng JDK 17 cho dự án |
 | Maven | 3.9.9 qua Maven Wrapper |
-| Node.js / npm | 20.18.0 / 10.8.2. Đây là baseline kiểm tra, phiên bản LTS dùng chung còn chờ nhóm thống nhất |
+| Node.js / npm | Node.js 24 LTS cho quy trình demo hiện tại. Node.js 20.18.0 / npm 10.8.2 là baseline kiểm tra cũ |
 | Docker / Compose | 29.10.1 / 5.8.1 |
 | MySQL | Image `mysql:8.4.13.1` |
+
+## Khởi động BlueMoon bằng PowerShell
+
+### Chuẩn bị lần đầu
+
+1. Cài JDK 17 và đặt Java 17 đầu `PATH`. Cài Node.js 24 LTS, npm 10.8.2 theo cấu hình CI, và Docker Desktop dùng Linux containers.
+2. Nếu chưa có `mysql/.env`, sao chép từ `mysql/.env.example` rồi cấu hình mật khẩu local. Nếu chưa có container MySQL, tạo riêng trong bước chuẩn bị hoặc dùng tùy chọn `-InitializeMySql` bên dưới.
+3. Cấu hình `Backend/.env.local` hoặc biến môi trường của phiên PowerShell. Chọn rõ `DB_URL=jdbc:mysql://127.0.0.1:3306/<schema-local>`, rồi đặt `DB_USERNAME`, `DB_PASSWORD` và `APP_JWT_SECRET` theo mục backend bên dưới. Mỗi dòng file có dạng `TÊN=giá_trị`, không có dấu nháy bao ngoài. Biến của phiên PowerShell được ưu tiên. Giữ nguyên các file môi trường đã có.
+4. Chuẩn bị schema local tương thích với phiên bản JAR, đã có tài khoản `ADMIN` đang hoạt động và ít nhất một căn hộ. Launcher kiểm tra hai điều kiện này bằng `SELECT` để tránh initializer ghi dữ liệu khi khởi động.
+5. Tại thư mục gốc repo, chuẩn bị JAR và các gói frontend một lần. Đóng gói lại sau khi cập nhật backend và cài lại gói frontend khi lockfile thay đổi.
+
+```powershell
+Push-Location Backend
+.\mvnw.cmd -B -ntp -DskipTests package
+Pop-Location
+Push-Location FrontEnd
+npm.cmd ci --legacy-peer-deps --no-audit --no-fund
+Pop-Location
+```
+
+### Khởi động hằng ngày và demo
+
+```powershell
+.\BlueMoon.ps1           # Khởi động MySQL hiện có nếu cần, rồi mở dịch vụ
+.\BlueMoon.ps1 Check     # Kiểm tra chỉ đọc, cần MySQL đang chạy
+.\BlueMoon.ps1 Status    # Kiểm tra tiến trình thuộc launcher và HTTP readiness
+.\BlueMoon.ps1 Stop      # Dừng backend và frontend do launcher mở
+.\BlueMoon.ps1 Restart   # Kiểm tra cấu hình và MySQL, rồi khởi động lại phiên của launcher
+```
+
+Launcher dùng JAR mặc định `Backend/target/demo-0.0.1-SNAPSHOT.jar` và mở frontend bằng dev server hiện tại. Sau khi cả hai sẵn sàng, mở [Frontend](http://localhost:3000). Backend nghe tại [localhost:9090](http://localhost:9090). Lệnh lặp lại nhận diện phiên đang chạy. `Stop` giữ MySQL chạy và bỏ qua các dịch vụ do người dùng mở riêng.
+
+`Start` và `Restart` in thời gian kiểm tra MySQL, chờ backend và chờ frontend. Launcher dùng lại JAR và `node_modules` đã chuẩn bị, đồng thời kiểm tra thời điểm sửa file đầu vào so với artifact mặc định. Đóng gói lại sau mỗi thay đổi mã hoặc cấu hình backend được đóng gói. Chạy lại `npm ci` khi manifest hoặc lockfile frontend thay đổi. Khi đổi nhánh hoặc khôi phục artifact, dùng JAR được xây từ đúng commit vì thời điểm sửa file không xác minh được nguồn gốc artifact. Dùng `Restart` để áp dụng JAR hay cấu hình mới cho phiên đang chạy.
+
+Trước buổi demo, mở Docker Desktop, chuẩn bị sẵn schema và tài khoản demo, rồi chạy `Check`. Có thể chọn JAR đã được nhóm kiểm tra bằng `.\BlueMoon.ps1 Start -BackendJar 'D:\duong-dan\bluemoon-demo.jar'`. Lặp lại với cùng JAR và schema sẽ dùng lại phiên sẵn sàng. Dùng `Restart` khi đổi JAR hoặc cấu hình. Để cho phép Compose tạo container còn thiếu, chạy `.\BlueMoon.ps1 Start -InitializeMySql`. Compose có thể tạo database mặc định trên volume mới. Một database trống vẫn cần được chuẩn bị riêng trước khi launcher mở backend. Khi máy khởi động chậm, dùng ví dụ `-TimeoutSeconds 120`.
+
+Backend dùng Hibernate `validate`, tắt SQL initialization và scheduler. Launcher kiểm tra HTTP qua `127.0.0.1`. Vẫn mở frontend bằng `http://localhost:3000` để khớp cấu hình CORS. Các tiến trình chạy nền. Launcher in đường dẫn JAR và thư mục log riêng trong `%TEMP%` của tài khoản Windows hiện tại. Nếu Java hoặc Node thoát trước khi sẵn sàng, launcher báo mã thoát, dòng lỗi liên quan khi nhận diện được và đường dẫn stdout/stderr. Giữ log trên máy và rà nội dung trước khi chia sẻ.
+
+Khi xác minh với schema test/demo đã được phê duyệt, đặt `DB_URL` của phiên PowerShell và thêm `-ExpectedSchema` để launcher từ chối cấu hình trỏ sang schema khác.
+
+```powershell
+$env:DB_URL = 'jdbc:mysql://127.0.0.1:3306/bluemoon_test'
+.\BlueMoon.ps1 Start -ExpectedSchema bluemoon_test
+```
+
+### Lỗi thường gặp
+
+| Lỗi | Cách xử lý |
+| --- | --- |
+| PowerShell chặn script | Nếu chính sách máy cho phép và đã kiểm tra nội dung script, chạy `powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\BlueMoon.ps1`. Dùng cùng cách và thêm `Check` hoặc `Stop` khi cần. Tùy chọn chỉ áp dụng cho tiến trình con. |
+| Docker Engine chưa sẵn sàng hoặc sai context | Mở Docker Desktop, chọn local Linux engine. Kiểm tra container MySQL của Compose publish `127.0.0.1:3306`. |
+| MySQL báo thiếu quyền hoặc thiếu dữ liệu khởi tạo | Kiểm tra schema đã chọn, thông tin kết nối, quyền đọc `users` và `apartments`, tài khoản `ADMIN` đang hoạt động và dữ liệu căn hộ. |
+| Cổng 9090 hoặc 3000 đang bận | Dùng `Stop` cho phiên do launcher mở, hoặc dừng tiến trình ngoài launcher từ terminal đã mở nó. |
+| Thiếu JAR, thiếu gói frontend hoặc dịch vụ thoát | Mở stdout/stderr từ đường dẫn launcher báo. Đóng gói lại JAR từ commit đang dùng nếu artifact cũ. Kiểm tra schema tương ứng với JAR nếu thấy `Schema-validation`. Khi chẩn đoán thủ công, giữ `ddl-auto=validate`, `spring.sql.init.mode=never` và scheduler tắt. |
 
 ## 1. Khởi động MySQL
 
@@ -91,7 +145,7 @@ Sau khi xác nhận đăng nhập, bỏ các biến `BLUEMOON_BOOTSTRAP_ADMIN_*`
 
 ### Cấu hình SePay
 
-`main` chưa có triển khai thanh toán của TV4 trong PR #5. Các biến dưới đây chuẩn bị cho nhánh có `PaymentService` của TV4.
+`main` đã tích hợp `PaymentService` của TV4. Cấu hình các biến sau khi kiểm thử thanh toán trong môi trường được phê duyệt.
 
 | Biến | Mục đích |
 | --- | --- |
@@ -102,7 +156,7 @@ Sau khi xác nhận đăng nhập, bỏ các biến `BLUEMOON_BOOTSTRAP_ADMIN_*`
 | `SEPAY_WEBHOOK_API_KEY` | Khóa để backend xác thực webhook đến qua header `Authorization: Apikey <khóa webhook>` |
 | `SEPAY_QR_URL` | URL gốc tạo QR. Có thể bỏ qua để dùng `https://qr.sepay.vn/img` |
 
-Đặt biến trong một PowerShell riêng trước khi chạy backend có tích hợp TV4. `$env:` chỉ đặt biến cho phiên hiện tại và các tiến trình con. Nhập khóa qua prompt ẩn và dùng giá trị mẫu khi kiểm thử bằng mock.
+Đặt biến trong một PowerShell riêng trước khi chạy backend. `$env:` chỉ đặt biến cho phiên hiện tại và các tiến trình con. Nhập khóa qua prompt ẩn và dùng giá trị mẫu khi kiểm thử bằng mock.
 
 ```powershell
 $env:SEPAY_ACCOUNT_NUMBER = '<số tài khoản nhận tiền>'
