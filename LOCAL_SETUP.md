@@ -14,6 +14,8 @@ Các file `.env` thật và giá trị môi trường chỉ dùng trên máy cá
 
 ## Khởi động BlueMoon bằng PowerShell
 
+Để provision dữ liệu tổng hợp và tài khoản demo riêng, xem [hướng dẫn showcase](docs/SHOWCASE_DEMO.md).
+
 ### Chuẩn bị lần đầu
 
 1. Cài JDK 17 và đặt Java 17 đầu `PATH`. Cài Node.js 24 LTS, npm 10.8.2 theo cấu hình CI, và Docker Desktop dùng Linux containers.
