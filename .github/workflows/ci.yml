@@ -84,6 +84,19 @@ jobs:
           status=0
           ./mvnw -B -ntp test 2>&1 | tee "$log" || status=$?
 
+          # A parent POM transfer failure happens before any compilation or tests.
+          parent_transfer='^\[FATAL\] Non-resolvable parent POM .*Could not transfer artifact .*'
+          central_rate_limit=' from/to central \(https://repo\.maven\.apache\.org/maven2\): status code: 429([,[:space:]]|$)'
+          for delay in 15 30 60; do
+            if (( status == 0 )) || ! grep -Eq "${parent_transfer}${central_rate_limit}" "$log"; then
+              break
+            fi
+            echo "::warning::Maven Central returned HTTP 429 while resolving the parent POM. Retrying in ${delay}s."
+            sleep "$delay"
+            status=0
+            ./mvnw -B -ntp -U test 2>&1 | tee "$log" || status=$?
+          done
+
           # Match the Hibernate diagnostic header rather than text in a test response.
           # MySQL reports Data truncated as 1265 / 01000, outside SQLState class 22.
           jdbc_header='^([[:digit:]][^[:space:]]*[[:space:]]+(WARN|ERROR)[[:space:]]+(.*[[:space:]])?)?([[:alnum:]_$]+\.)*SqlExceptionHelper[[:space:]]*(:|--)[[:space:]]*SQL Error:[[:space:]]*'
