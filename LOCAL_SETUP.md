@@ -20,16 +20,15 @@ Các file `.env` thật và giá trị môi trường chỉ dùng trên máy cá
 2. Nếu chưa có `mysql/.env`, sao chép từ `mysql/.env.example` rồi cấu hình mật khẩu local. Nếu chưa có container MySQL, tạo riêng trong bước chuẩn bị hoặc dùng tùy chọn `-InitializeMySql` bên dưới.
 3. Cấu hình `Backend/.env.local` hoặc biến môi trường của phiên PowerShell. Chọn rõ `DB_URL=jdbc:mysql://127.0.0.1:3306/<schema-local>`, rồi đặt `DB_USERNAME`, `DB_PASSWORD` và `APP_JWT_SECRET` theo mục backend bên dưới. Mỗi dòng file có dạng `TÊN=giá_trị`, không có dấu nháy bao ngoài. Biến của phiên PowerShell được ưu tiên. Giữ nguyên các file môi trường đã có.
 4. Chuẩn bị schema local tương thích với phiên bản JAR, đã có tài khoản `ADMIN` đang hoạt động và ít nhất một căn hộ. Launcher kiểm tra hai điều kiện này bằng `SELECT` để tránh initializer ghi dữ liệu khi khởi động.
-5. Tại thư mục gốc repo, chuẩn bị JAR và các gói frontend một lần. Đóng gói lại sau khi cập nhật backend và cài lại gói frontend khi lockfile thay đổi.
+5. Tại thư mục gốc repo, cài các gói frontend. Cài lại khi lockfile thay đổi. Lệnh Start chuẩn bị JAR mặc định khi cần.
 
 ```powershell
-Push-Location Backend
-.\mvnw.cmd -B -ntp -DskipTests package
-Pop-Location
 Push-Location FrontEnd
 npm.cmd ci --legacy-peer-deps --no-audit --no-fund
 Pop-Location
 ```
+
+Nếu muốn chạy Check trước lần Start đầu tiên, chuẩn bị JAR bằng `Backend\mvnw.cmd` từ thư mục `Backend` với đối số `-B -ntp -DskipTests package`. Nếu Restart cần build lại JAR đang được JVM mở, chạy Stop rồi Start. Khi đổi nhánh hoặc xóa tài nguyên backend, tạo JAR từ thư mục build sạch để tránh giữ lại file output cũ.
 
 ### Khởi động hằng ngày và demo
 
@@ -43,7 +42,7 @@ Pop-Location
 
 Launcher dùng JAR mặc định `Backend/target/demo-0.0.1-SNAPSHOT.jar` và mở frontend bằng dev server hiện tại. Sau khi cả hai sẵn sàng, mở [Frontend](http://localhost:3000). Backend nghe tại [localhost:9090](http://localhost:9090). Lệnh lặp lại nhận diện phiên đang chạy. `Stop` giữ MySQL chạy và bỏ qua các dịch vụ do người dùng mở riêng.
 
-`Start` và `Restart` in thời gian kiểm tra MySQL, chờ backend và chờ frontend. Launcher dùng lại JAR và `node_modules` đã chuẩn bị, đồng thời kiểm tra thời điểm sửa file đầu vào so với artifact mặc định. Đóng gói lại sau mỗi thay đổi mã hoặc cấu hình backend được đóng gói. Chạy lại `npm ci` khi manifest hoặc lockfile frontend thay đổi. Khi đổi nhánh hoặc khôi phục artifact, dùng JAR được xây từ đúng commit vì thời điểm sửa file không xác minh được nguồn gốc artifact. Dùng `Restart` để áp dụng JAR hay cấu hình mới cho phiên đang chạy.
+`Start` và `Restart` in thời gian kiểm tra MySQL, chờ backend và chờ frontend. Launcher dùng lại `node_modules` đã chuẩn bị và JAR còn mới. Khi JAR mặc định thiếu hoặc cũ, Start và Restart chạy Maven Wrapper để đóng gói lại. Check chỉ báo lỗi và không build. JAR chỉ định tường minh phải có sẵn. Đóng gói lại sau mỗi thay đổi mã hoặc cấu hình backend được đóng gói. Chạy lại `npm ci` khi manifest hoặc lockfile frontend thay đổi. Khi đổi nhánh hoặc khôi phục artifact, dùng JAR được xây từ đúng commit vì thời điểm sửa file không xác minh được nguồn gốc artifact. Dùng `Restart` để áp dụng JAR hay cấu hình mới cho phiên đang chạy.
 
 Trước buổi demo, mở Docker Desktop, chuẩn bị sẵn schema và tài khoản demo, rồi chạy `Check`. Có thể chọn JAR đã được nhóm kiểm tra bằng `.\BlueMoon.ps1 Start -BackendJar 'D:\duong-dan\bluemoon-demo.jar'`. Lặp lại với cùng JAR và schema sẽ dùng lại phiên sẵn sàng. Dùng `Restart` khi đổi JAR hoặc cấu hình. Để cho phép Compose tạo container còn thiếu, chạy `.\BlueMoon.ps1 Start -InitializeMySql`. Compose có thể tạo database mặc định trên volume mới. Một database trống vẫn cần được chuẩn bị riêng trước khi launcher mở backend. Khi máy khởi động chậm, dùng ví dụ `-TimeoutSeconds 120`.
 
@@ -99,17 +98,7 @@ java -version
 .mvnw.cmd -version
 ```
 
-Lần chạy đầu Wrapper tải Maven 3.9.9. Nếu lỗi do đường dẫn cache Windows chứa dấu cách, Wrapper hiện gọi đường dẫn `mvn.cmd` thiếu dấu ngoặc kép. Khi Maven đã tải xong, gọi lệnh qua PowerShell bằng đường dẫn đầy đủ lấy từ cache:
-
-```powershell
-$mavenCache = Join-Path $env:USERPROFILE '.m2/wrapper/dists/apache-maven-3.9.9'
-$mvn = Get-ChildItem -LiteralPath $mavenCache -Recurse -Filter mvn.cmd -File |
-    Select-Object -First 1
-& $mvn.FullName -version
-& $mvn.FullName -B -ntp -DskipTests package
-```
-
-Kết quả `-version` cần ghi Maven 3.9.9 và Java 17. Nếu dùng cách gọi trực tiếp này, dùng `& $mvn.FullName spring-boot:run` thay cho Wrapper ở bước chạy.
+Lần chạy đầu Wrapper tải Maven 3.9.9. Wrapper hỗ trợ đường dẫn cache Windows có dấu cách. Kết quả `-version` cần ghi Maven 3.9.9 và Java 17.
 
 Đặt các biến ở terminal hoặc tạo `Backend/.env.local` dưới dạng `TÊN=giá_trị`. Cấp `DB_URL` và `DB_USERNAME` rõ ràng cho MySQL local. `DB_PASSWORD` phải khớp mật khẩu tài khoản đó. Đặt `APP_JWT_SECRET` là khóa HMAC ngẫu nhiên dạng Base64, tối thiểu 32 byte trước khi mã hóa. Dùng cùng khóa qua các lần chạy nếu muốn JWT đang dùng còn hợp lệ. Spring Boot cần nhận các biến trong tiến trình. Với file local, nạp các dòng liên quan mà không in giá trị:
 
@@ -210,7 +199,6 @@ try {
 }
 ```
 
-Nếu Wrapper gặp lỗi đường dẫn trên Windows, thay dòng chạy test bằng `& $mvn.FullName -B -ntp test` theo cách tìm Maven ở trên.
 
 ## 3. Khởi động frontend
 

@@ -367,16 +367,6 @@ try {
         throw 'Node.js and npm must be available on PATH.'
     }
     if (-not [IO.Path]::IsPathRooted($BackendJar)) { $BackendJar = Join-Path $root $BackendJar }
-    if (-not (Test-Path -LiteralPath $BackendJar -PathType Leaf)) { throw 'Prepared backend JAR is missing. See LOCAL_SETUP.md.' }
-    $jarFile = Get-Item -LiteralPath $BackendJar
-    $BackendJar = $jarFile.FullName
-    if (-not $PSBoundParameters.ContainsKey('BackendJar')) {
-        $inputs = @(Get-Item -LiteralPath (Join-Path $backend 'pom.xml'))
-        $inputs += @(Get-ChildItem -LiteralPath (Join-Path $backend 'src\main') -Recurse -Force)
-        if ($inputs.Where({ $_.LastWriteTimeUtc -gt $jarFile.LastWriteTimeUtc }, 'First').Count) {
-            throw 'Backend sources are newer than the default JAR. Rebuild it or select a verified JAR with -BackendJar.'
-        }
-    }
     $reactScripts = Join-Path $frontend 'node_modules\react-scripts\bin\react-scripts.js'
     if (-not (Test-Path -LiteralPath $reactScripts -PathType Leaf)) { throw 'Frontend dependencies are missing. See LOCAL_SETUP.md.' }
     $installedLock = Get-Item -LiteralPath (Join-Path $frontend 'node_modules\.package-lock.json') -ErrorAction SilentlyContinue
@@ -384,6 +374,36 @@ try {
     if (-not $installedLock -or @($frontendInputs | Where-Object LastWriteTimeUtc -gt $installedLock.LastWriteTimeUtc).Count) {
         throw 'Frontend dependency install is missing or older than its manifest. Run npm ci as described in LOCAL_SETUP.md.'
     }
+    $jarFile = Get-Item -LiteralPath $BackendJar -ErrorAction SilentlyContinue
+    $explicitJar = $PSBoundParameters.ContainsKey('BackendJar')
+    $inputs = @()
+    if (-not $explicitJar) {
+        $inputs = @(Get-Item -LiteralPath (Join-Path $backend 'pom.xml'))
+        $inputs += @(Get-ChildItem -LiteralPath (Join-Path $backend 'src\main') -Recurse -Force)
+    }
+    if (-not $jarFile -or $jarFile.PSIsContainer -or
+        $inputs.Where({ $_.LastWriteTimeUtc -gt $jarFile.LastWriteTimeUtc }, 'First').Count) {
+        if ($Action -eq 'Check' -or $explicitJar) {
+            throw 'Backend JAR is missing or stale. Run Start to prepare the default JAR or select a verified JAR.'
+        }
+        if ($owned.Count) {
+            throw 'The default backend JAR needs rebuilding. Run Stop, then Start so Windows can release the JAR.'
+        }
+        Write-Host 'Preparing the backend JAR using Maven Wrapper.'
+        Push-Location -LiteralPath $backend
+        try {
+            & .\mvnw.cmd -B -ntp '-DskipTests' package
+            if ($LASTEXITCODE -ne 0) { throw "Backend build failed (Maven exit $LASTEXITCODE). Services were not started." }
+        } finally {
+            Pop-Location
+        }
+        $jarFile = Get-Item -LiteralPath $BackendJar -ErrorAction SilentlyContinue
+        if (-not $jarFile -or $jarFile.PSIsContainer -or
+            $inputs.Where({ $_.LastWriteTimeUtc -gt $jarFile.LastWriteTimeUtc }, 'First').Count) {
+            throw 'Maven did not produce a current backend JAR.'
+        }
+    }
+    $BackendJar = $jarFile.FullName
     $timer = [Diagnostics.Stopwatch]::StartNew()
     Confirm-MySql $docker $settings $schema
     Write-Host ("MySQL preflight for schema {0}: {1:N1}s" -f $schema, $timer.Elapsed.TotalSeconds)
