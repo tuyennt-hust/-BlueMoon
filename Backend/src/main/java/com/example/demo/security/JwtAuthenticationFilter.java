@@ -39,6 +39,13 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
     }
 
     @Override
+    protected boolean shouldNotFilter(@NonNull HttpServletRequest request) {
+        // This endpoint authenticates the provider key in PaymentService.
+        return "POST".equals(request.getMethod())
+                && (request.getContextPath() + "/api/webhook/sepay").equals(request.getRequestURI());
+    }
+
+    @Override
     protected void doFilterInternal(
             @NonNull HttpServletRequest request, 
             @NonNull HttpServletResponse response, 

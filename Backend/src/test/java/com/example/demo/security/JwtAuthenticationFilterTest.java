@@ -40,6 +40,32 @@ class JwtAuthenticationFilterTest {
     }
 
     @Test
+    void sepayPostDelegatesApiKeyAuthenticationToWebhookHandler() throws Exception {
+        MockHttpServletRequest webhook = new MockHttpServletRequest("POST", "/api/webhook/sepay");
+        webhook.addHeader("Authorization", "Apikey test-only");
+        MockHttpServletResponse response = new MockHttpServletResponse();
+        JwtAuthenticationFilter filter = new JwtAuthenticationFilter(jwtService, userRepository, billRepository);
+
+        filter.doFilter(webhook, response, filterChain);
+
+        verify(filterChain).doFilter(webhook, response);
+        assertNull(SecurityContextHolder.getContext().getAuthentication());
+    }
+
+    @Test
+    void apiKeyDoesNotAuthenticateOtherRoutesOrMethods() throws Exception {
+        JwtAuthenticationFilter filter = new JwtAuthenticationFilter(jwtService, userRepository, billRepository);
+        for (MockHttpServletRequest request : List.of(
+                new MockHttpServletRequest("GET", "/api/webhook/sepay"),
+                new MockHttpServletRequest("POST", "/api/payments/process"))) {
+            request.addHeader("Authorization", "Apikey test-only");
+            MockHttpServletResponse response = new MockHttpServletResponse();
+            filter.doFilter(request, response, filterChain);
+            assertEquals(401, response.getStatus());
+        }
+    }
+
+    @Test
     void restrictedAccountCanReachLegacyBillsAndSpecificBillCheckoutRoutes() throws Exception {
         User user = restrictedUser();
         when(jwtService.extractUsername("token")).thenReturn("resident");

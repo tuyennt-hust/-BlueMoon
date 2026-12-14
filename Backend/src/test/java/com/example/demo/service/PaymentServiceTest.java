@@ -1,6 +1,7 @@
 package com.example.demo.service;
 
 import com.example.demo.dto.SepayWebhookRequest;
+import com.example.demo.controller.SepayWebhookController;
 import com.example.demo.entity.Bill;
 import com.example.demo.entity.PaymentTransaction;
 import com.example.demo.entity.User;
@@ -11,6 +12,7 @@ import com.example.demo.enums.PaymentTransactionStatus;
 import com.example.demo.repository.BillRepository;
 import com.example.demo.repository.PaymentTransactionRepository;
 import com.example.demo.repository.UserRepository;
+import com.example.demo.security.JwtAuthenticationFilter;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -18,8 +20,10 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.PageImpl;
+import org.springframework.http.MediaType;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.test.util.ReflectionTestUtils;
+import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 
 import java.time.Clock;
 import java.time.Instant;
@@ -34,6 +38,9 @@ import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.Mockito.*;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 @ExtendWith(MockitoExtension.class)
 class PaymentServiceTest {
@@ -52,6 +59,26 @@ class PaymentServiceTest {
                 "webhook-secret", "https://qr.example.test/img", "VCB", "123456789", "Test Bank");
         lenient().when(transactionRepository.save(any(PaymentTransaction.class)))
                 .thenAnswer(invocation -> invocation.getArgument(0));
+    }
+
+    @Test
+    void webhookHttpRouteAcceptsMatchingApiKeyAndRejectsMissingOrWrongKeys() throws Exception {
+        var mvc = MockMvcBuilders.standaloneSetup(new SepayWebhookController(paymentService))
+                .addFilters(new JwtAuthenticationFilter(mock(JwtService.class), userRepository, billRepository))
+                .build();
+        String payload = """
+                {"id":1,"transferType":"out","transferAmount":1000,"content":"synthetic fixture"}
+                """;
+
+        mvc.perform(post("/api/webhook/sepay").contentType(MediaType.APPLICATION_JSON).content(payload)
+                        .header("Authorization", "Apikey webhook-secret"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.status").value("ignored"));
+        mvc.perform(post("/api/webhook/sepay").contentType(MediaType.APPLICATION_JSON).content(payload)
+                        .header("Authorization", "Apikey wrong-key"))
+                .andExpect(status().isUnauthorized()).andExpect(jsonPath("$.status").value("unauthorized"));
+        mvc.perform(post("/api/webhook/sepay").contentType(MediaType.APPLICATION_JSON).content(payload))
+                .andExpect(status().isUnauthorized()).andExpect(jsonPath("$.status").value("unauthorized"));
+        verifyNoInteractions(transactionRepository, billRepository, billService, userRepository);
     }
 
     @Test
