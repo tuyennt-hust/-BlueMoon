@@ -2,6 +2,14 @@
 
 BlueMoon khởi động bằng `.\BlueMoon.ps1 Start`. Mở `http://localhost:3000/auth/sign-in`. Dùng schema nghiệm thu riêng và dừng phiên launcher đang chạy trước khi thay cấu hình. Giữ mật khẩu, khóa và địa chỉ hộp thư kiểm thử trong `Backend/.env.local` bị Git bỏ qua hoặc trong môi trường PowerShell riêng. Biến của tiến trình ưu tiên hơn file local. Kiểm tra sự hiện diện của tên biến, giữ kín giá trị và dùng `Stop` rồi `Start` sau khi thay cấu hình.
 
+## Kết quả bàn giao FINAL-07B
+
+| Mã | Trạng thái | Bằng chứng và giới hạn |
+|---|---|---|
+| UAT-01 / UAT-02 | PARTIAL theo từng luồng | TV5 xác nhận OTP qua Gmail thật hoạt động. Chưa có bằng chứng riêng cho cả hai luồng Gmail đăng ký và khôi phục. |
+| UAT-03 | PARTIAL, TV5 chấp nhận | QR Sandbox tạo được. Webhook Sandbox trả HTTP 401. Đối soát và chống ghi trùng có bằng chứng kiểm thử nội bộ. Chưa xác nhận thanh toán đầu cuối qua Sandbox. Dùng CASH khi demo đối soát. |
+| UAT-04 / UAT-05 | PASS | Dùng lại bằng chứng UI từ FINAL-UAT-FIX và CI của PR #26 cho bố cục và bản địa hóa xác thực. |
+
 ## UAT-01 / UAT-02 — OTP email
 
 - Backend dùng `smtp.gmail.com:587`, SMTP AUTH và STARTTLS. Bổ sung `MAIL_USERNAME` và `MAIL_PASSWORD` từ tài khoản gửi được phê duyệt. Nếu chính sách tài khoản cho phép, dùng mật khẩu ứng dụng dành riêng cho kiểm thử. [Hướng dẫn mật khẩu ứng dụng của Google](https://support.google.com/accounts/answer/185833)

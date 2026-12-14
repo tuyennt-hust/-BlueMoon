@@ -1,5 +1,16 @@
 # Ma trận truy vết yêu cầu BlueMoon
 
+## FINAL-07A — Trạng thái nghiệm thu V1.0
+
+| Phạm vi | Bằng chứng phát hành | Giới hạn |
+|---|---|---|
+| MH-01 / AUTH-01–03 | CI xác thực, kiểm thử quyền và showcase login đã được chấp nhận ở các mốc trước. TV5 xác nhận OTP Gmail thực tế hoạt động. | Ghi nhận xác nhận người dùng. Lượt này không gửi thư và không suy rộng kết quả thành đã nghiệm thu từng luồng đăng ký/khôi phục Gmail. |
+| MH-02 / RES-01–02 | Showcase có 16 hộ, 48 thành viên, lịch sử chủ hộ; nghiệm thu API đã xác minh tạm vắng và quyền cư dân. | Dùng bằng chứng FINAL-06C. |
+| MH-03–06 / BILL, PAY-02 và thông báo | Demo tạo khoản thu, phát hành hóa đơn, CASH, lịch sử, thống kê và dữ liệu thông báo. SQL/API đã đối soát 15.600.000 phải thu, 2.800.000 đã thu, 12.800.000 còn lại. | Số liệu là dữ liệu tổng hợp. |
+| MH-08 / PAY-01 | PARTIAL được TV5 chấp nhận. QR Sandbox tạo được; test nội bộ kiểm tra key, đối soát, quyền và chống trùng. | Webhook Sandbox thật trả 401; probe thấy scheme khớp nhưng key sự kiện không khớp runtime. Không tuyên bố đã thanh toán đầu cuối qua SePay. |
+| MH-07 và V2 | Deferred. | Đăng ký phương tiện và thu hộ tiện ích theo nhà cung cấp nằm ngoài mốc V1.0. |
+| DOC-01 | Có yêu cầu, ma trận, ERD/API, setup và hướng dẫn demo. | Cần chốt bộ SRS/UML và gói nộp theo yêu cầu học phần; bảng lịch sử bên dưới không xác nhận từng sản phẩm đã hoàn chỉnh. |
+
 ## Bằng chứng FINAL-03 trên V1.0
 
 | Yêu cầu | Bằng chứng mục tiêu | Còn cần xác minh |

@@ -73,7 +73,7 @@ node scripts/showcase/seed-showcase-campaigns.cjs --acceptance
 
 Chạy bootstrap trong PowerShell con để biến DB của nó không ảnh hưởng lệnh Start hằng ngày. Nếu bootstrap bị ngắt, giữ tệp DPAPI và kiểm kê schema trước khi thử lại. `Get-DemoAccount.ps1 -Acceptance` dùng tài khoản của lượt nghiệm thu. Không provision dữ liệu xe riêng. Kịch bản phí xe xác minh danh mục phí đỗ ô tô, không phát sinh giao dịch SePay.
 
-Nếu Start thất bại, chạy Status và kiểm tra Docker, JDK 17, lockfile frontend, schema trong env local và cổng 9090/3000. Không đổi DDL sang update khi chạy demo hằng ngày. Email/OTP delivery và SePay thật vẫn BLOCKED. V1.0 có danh mục mức phí đỗ xe; chưa xác minh module quản lý 24 hồ sơ phương tiện độc lập.
+Nếu Start thất bại, chạy Status và kiểm tra Docker, JDK 17, lockfile frontend, schema trong env local và cổng 9090/3000. Không đổi DDL sang update khi chạy demo hằng ngày. TV5 xác nhận OTP qua Gmail thật hoạt động. Demo đối soát bằng CASH vì webhook SePay Sandbox vẫn trả 401. Xem [kết quả UAT](EXTERNAL_INTEGRATION_UAT.md). V1.0 có danh mục mức phí đỗ xe, chưa xác minh module quản lý 24 hồ sơ phương tiện độc lập.
 
 Nếu MySQL báo `1044`, kiểm tra tên schema và tài khoản dùng cho phiên này. Launcher ưu tiên biến môi trường của phiên PowerShell so với `Backend/.env.local`. Lệnh dưới chỉ liệt kê tên biến trùng, giữ kín giá trị:
 
