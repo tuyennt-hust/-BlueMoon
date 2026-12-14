@@ -99,7 +99,7 @@ function SignIn() {
       if (authRequest.handleRateLimit(response)) return;
       const data = await response.json();
       if (!response.ok || data.success !== true) {
-        setError('Không gửi được mã OTP. Vui lòng kiểm tra tên đăng nhập và thử lại.');
+        setError('Chưa gửi được mã OTP. Vui lòng kiểm tra thông tin hoặc thử lại sau.');
         return;
       }
       toast({ title: 'Đã gửi mã OTP', description: 'Kiểm tra email để lấy mã xác minh.', status: 'success' });

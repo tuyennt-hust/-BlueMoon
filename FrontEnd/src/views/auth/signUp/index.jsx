@@ -63,7 +63,6 @@ function SignUp() {
   const textColor = useColorModeValue('navy.700', 'white');
   const textColorSecondary = 'gray.400';
   const textColorDetails = useColorModeValue('navy.700', 'secondaryGray.600');
-  const textColorBrand = useColorModeValue('brand.500', 'white');
   const brandStars = useColorModeValue('brand.500', 'brand.400');
   const googleBg = useColorModeValue('secondaryGray.300', 'whiteAlpha.200');
   const googleText = useColorModeValue('navy.700', 'white');
@@ -86,9 +85,23 @@ function SignUp() {
   const [name, setName] = useState('');
   const [gender, setGender] = useState(''); // Thêm dòng này
   const [password, setPassword] = useState('');
-  const [error, setError] = useState('');
+  const [error, setError] = useState([]);
 
   const authRequest = useAuthRequest(300);
+  const validationMessages = {
+    'Name is required': 'Vui lòng nhập tên đăng nhập.',
+    'Name already exists': 'Tên đăng nhập đã được sử dụng.',
+    'Password must be at least 8 characters': 'Mật khẩu phải có ít nhất 8 ký tự.',
+    'Full name is required': 'Vui lòng nhập họ và tên.',
+    'Age must be at least 1': 'Tuổi phải từ 1 trở lên.',
+    'Age must be less than or equal to 120': 'Tuổi không được vượt quá 120.',
+    'Phone is required': 'Vui lòng nhập số điện thoại.',
+    'Phone must be 10 digits': 'Số điện thoại phải có 10 chữ số.',
+    'Email is required': 'Vui lòng nhập email.',
+    'Email should be valid': 'Email không hợp lệ.',
+    'Email already exists': 'Email đã được sử dụng.',
+  };
+
   const handleSignUp = () => authRequest.run(async () => {
     // Reset lỗi ban đầu, đặt error là mảng rỗng
     setError([]);
@@ -134,52 +147,27 @@ function SignUp() {
           credentials: 'include', // Đảm bảo session được gửi đi
       });
       if (authRequest.handleRateLimit(resendResponse)) return;
-      if (!resendResponse.ok) throw new Error('Không gửi được mã xác minh.');
-      toast({
-        title: 'Đăng ký thành công',
-        description: 'Đang gửi mã OTP.',
-        status: 'success',
-        duration: 4000,
-        isClosable: true,
-    });
-
-  
-        localStorage.clear();
-        navigate('/auth/verify');
-    
+      if (!resendResponse.ok) {
+        setError(['Chưa gửi được mã xác minh. Vui lòng thử lại sau.']);
         return;
-      }else{
-        const errorMessages =
-        rawData && typeof rawData === 'object' && rawData.errors
-          ? Object.values(rawData.errors) // Extract all error messages
-          : ['Không xác minh được thông tin đăng ký'];
-          setError(errorMessages); // Store errors as an array for UI mapping
-          return; // Exit without throwing to avoid duplicate error logs
       }
-  
-    } catch (err) {
-      let errorMessage = 'Error in server, please try later.';
-    
-      // Kiểm tra lỗi do kết nối không thành công
-      if (err.message.includes('Failed to fetch') || err.message.includes('NetworkError')) {
-        errorMessage = 'Error in server, please try later.';
-      } else {
-        errorMessage = err.message;
+      toast({ title: 'Đã gửi mã OTP', description: 'Kiểm tra email để lấy mã xác minh.', status: 'success' });
+      localStorage.clear();
+      navigate('/auth/verify');
+      return;
       }
-    
-      // Nếu errorMessage chứa dấu " | ", tách thành mảng
-      if (errorMessage.includes(' | ')) {
-        setError(errorMessage.split(' | '));
-      } else {
-        setError([errorMessage]);
-      }
+      const fields = rawData?.errors ? Object.values(rawData.errors) : [];
+      setError(fields.length ? fields.map(message => validationMessages[message] ?? 'Thông tin đăng ký chưa hợp lệ.') :
+        ['Không thể đăng ký. Vui lòng kiểm tra thông tin và thử lại.']);
+    } catch {
+      setError(['Không thể kết nối. Vui lòng thử lại sau.']);
     }
   });
   
   return (
     <DefaultAuth illustrationBackground={illustration} image={illustration}>
       <Flex
-        maxW={{ base: '100%', md: 'max-content' }}
+        maxW="100%"
         w="100%"
         mx={{ base: 'auto', lg: '0px' }}
         me="auto"
@@ -216,10 +204,10 @@ function SignUp() {
           me="auto"
           mb={{ base: '20px', md: 'auto' }}
         >
-          <Flex direction="row" w="100%" gap="20px">
+          <Flex direction={{ base: "column", md: "row" }} w="100%" gap={{ base: 0, md: 5 }}>
             <Box flex="1">
               <FormControl>
-                <FormLabel
+                <FormLabel htmlFor="signup-name"
                   display="flex"
                   ms="4px"
                   fontSize="sm"
@@ -229,7 +217,7 @@ function SignUp() {
                 >
                   Tên đăng nhập<Text color={brandStars}>*</Text>
                 </FormLabel>
-                <Input
+                <Input id="signup-name"
                   isRequired={true}
                   variant="auth"
                   fontSize="sm"
@@ -242,7 +230,7 @@ function SignUp() {
                   value={name} // Thêm dòng này để liên kết state với input
                   onChange={(e) => setName(e.target.value)}
                 />
-                <FormLabel
+                <FormLabel htmlFor="signup-password"
                   ms="4px"
                   fontSize="sm"
                   fontWeight="500"
@@ -252,7 +240,7 @@ function SignUp() {
                   Mật khẩu<Text color={brandStars}>*</Text>
                 </FormLabel>
                 <InputGroup size="md">
-                  <Input
+                  <Input id="signup-password"
                     isRequired={true}
                     fontSize="sm"
                     aria-label="Mật khẩu" autoComplete="new-password" placeholder="Tối thiểu 8 ký tự"
@@ -272,7 +260,7 @@ function SignUp() {
                       aria-label="Hiện hoặc ẩn nội dung"><Icon as={show ? RiEyeCloseLine : MdOutlineRemoveRedEye} /></Button>
                   </InputRightElement>
                 </InputGroup>
-                <FormLabel
+                <FormLabel htmlFor="signup-email"
                   display="flex"
                   ms="4px"
                   fontSize="sm"
@@ -282,7 +270,7 @@ function SignUp() {
                 >
                   Email<Text color={brandStars}>*</Text>
                 </FormLabel>
-                <Input
+                <Input id="signup-email"
                   isRequired={true}
                   variant="auth"
                   fontSize="sm"
@@ -295,7 +283,7 @@ function SignUp() {
                   value={email} // Thêm dòng này để liên kết state với input
                   onChange={(e) => setEmail(e.target.value)}
                 />
-                <FormLabel
+                <FormLabel htmlFor="signup-phone"
                   display="flex"
                   ms="4px"
                   fontSize="sm"
@@ -303,61 +291,26 @@ function SignUp() {
                   color={textColor}
                   mb="8px"
                 >
-                  Phone<Text color={brandStars}>*</Text>
+                  Số điện thoại<Text color={brandStars}>*</Text>
                 </FormLabel>
-                <Input
+                <Input id="signup-phone"
                   isRequired={true}
                   variant="auth"
                   fontSize="sm"
                   ms={{ base: '0px', md: '0px' }}
-                  type="phone"
+                  type="tel" aria-label="Số điện thoại" autoComplete="tel"
                   mb="24px"
                   fontWeight="500"
                   size="lg"
                   value={phone} // Thêm dòng này để liên kết state với input
                   onChange={(e) => setPhone(e.target.value)}
                 />
-                <Flex justifyContent="space-between" align="center" mb="24px">
-                  <FormControl display="flex" alignItems="center">
-                    <Checkbox
-                      id="remember-login"
-                      colorScheme="brandScheme"
-                      me="10px"
-                    />
-                    <Text fontSize="sm" color={textColor}>
-                      I agree to the{' '}
-                      <Text
-                        as="span"
-                        fontWeight="bold"
-                        color={textColorBrand}
-                        cursor="pointer"
-                        _hover={{ textDecoration: 'underline' }}
-                        onClick={() =>
-                          console.log('Clicked Terms and Conditions')
-                        }
-                      >
-                        Terms and Conditions
-                      </Text>
-                    </Text>
-                  </FormControl>
-                </Flex>
-                <Button
-                  fontSize="sm"
-                  variant="brand"
-                  fontWeight="500"
-                  w="100%"
-                  h="50"
-                  mb="24px"
-                  onClick={handleSignUp} isDisabled={authRequest.isBlocked} isLoading={authRequest.isPending}
-                >
-                  Đăng ký
-                </Button>
               </FormControl>
             </Box>
             {/* Cột 2 */}
             <Box flex="1">
               <FormControl>
-              <FormLabel
+              <FormLabel htmlFor="signup-fullName"
                   display="flex"
                   ms="4px"
                   fontSize="sm"
@@ -365,9 +318,9 @@ function SignUp() {
                   color={textColor}
                   mb="8px"
                 >
-                  Full name<Text color={brandStars}>*</Text>
+                  Họ và tên<Text color={brandStars}>*</Text>
                 </FormLabel>
-                <Input
+                <Input id="signup-fullName"
                   isRequired={true}
                   variant="auth"
                   fontSize="sm"
@@ -381,7 +334,7 @@ function SignUp() {
                   onChange={(e) => setFullName(e.target.value)}
                 />
 
-                <FormLabel
+                <FormLabel htmlFor="signup-age"
                   display="flex"
                   ms="4px"
                   fontSize="sm"
@@ -389,14 +342,14 @@ function SignUp() {
                   color={textColor}
                   mb="8px"
                 >
-                  Age<Text color={brandStars}>*</Text>
+                  Tuổi<Text color={brandStars}>*</Text>
                 </FormLabel>
-                <Input
+                <Input id="signup-age"
                   isRequired={true}
                   variant="auth"
                   fontSize="sm"
                   ms={{ base: '0px', md: '0px' }}
-                  type="phone"
+                  type="number" min={1} aria-label="Tuổi"
                   mb="24px"
                   fontWeight="500"
                   size="lg"
@@ -404,7 +357,7 @@ function SignUp() {
                   onChange={(e) => setAge(e.target.value)}
                 />
 
-                <FormLabel
+                <FormLabel htmlFor="signup-gender"
                   display="flex"
                   ms="4px"
                   fontSize="sm"
@@ -412,9 +365,9 @@ function SignUp() {
                   color={textColor}
                   mb="8px"
                 >
-                  Gender<Text color={brandStars}>*</Text>
+                  Giới tính<Text color={brandStars}>*</Text>
                 </FormLabel>
-                <Select
+                <Select id="signup-gender"
                   isRequired={true}
                   variant="auth"
                   fontSize="sm"
@@ -426,25 +379,40 @@ function SignUp() {
                   value={gender} // Thêm dòng này để liên kết state với input
                   onChange={(e) => setGender(e.target.value)}
                 >
-                  <option value="male">Male</option>
-                  <option value="female">Female</option>
+                  <option value="male">Nam</option>
+                  <option value="female">Nữ</option>
                 </Select>
-{authRequest.rateLimitMessage && (
-            <Text role="alert" color="ink" mb={3}>{authRequest.rateLimitMessage}</Text>
-          )}
-          {error && (
-  <Box ms="4px" mb="8px">
-    {error.map((errMsg, index) => (
-      <Text key={index} fontSize="sm" fontWeight="bold" color="red.500" display="flex" alignItems="center">
-        <WarningIcon boxSize={4} color="red.500" mr={2} /> {/* Icon cảnh báo */}
-        {errMsg}
-      </Text>
-    ))}
-  </Box>
-)}
               </FormControl>
             </Box>
           </Flex>
+          {authRequest.rateLimitMessage && (
+            <Text role="alert" color="ink" mb={3}>{authRequest.rateLimitMessage}</Text>
+          )}
+          {error.length > 0 && (
+            <Box role="alert" mb={4}>
+              {error.map((message, index) => (
+                <Text key={index} fontSize="sm" color="red.500">
+                  <WarningIcon boxSize={4} mr={2} aria-hidden="true" />
+                  {message}
+                </Text>
+              ))}
+            </Box>
+          )}
+          <Checkbox colorScheme="brandScheme" mb={4}>
+            Tôi đồng ý với <Text as="span" fontWeight="semibold">Điều khoản và điều kiện</Text>
+          </Checkbox>
+                <Button
+                  fontSize="sm"
+                  variant="brand"
+                  fontWeight="500"
+                  w="100%"
+                  h="50"
+                  mb="24px"
+                  onClick={handleSignUp} isDisabled={authRequest.isBlocked} isLoading={authRequest.isPending}
+                >
+                  Đăng ký
+                </Button>
+
         </Flex>
       </Flex>
     </DefaultAuth>

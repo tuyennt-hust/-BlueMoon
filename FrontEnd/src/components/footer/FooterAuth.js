@@ -11,7 +11,7 @@ import {
 
 export default function Footer() {
   let textColor = useColorModeValue("gray.400", "white");
-  let linkColor = useColorModeValue({ base: "gray.400", lg: "white" }, "white");
+  let linkColor = useColorModeValue("mutedInk", "white");
   return (
     <Flex
       zIndex='3'
@@ -36,10 +36,10 @@ export default function Footer() {
         {" "}
         &copy; {1900 + new Date().getYear()}
         <Text as='span' fontWeight='500' ms='4px'>
-          BlueMoon UI. All Rights Reserved.
+          BlueMoon. Bảo lưu mọi quyền.
         </Text>
       </Text>
-      <List display='flex'>
+      <List display='flex' flexWrap='wrap' rowGap={2} justifyContent='center'>
         <ListItem
           me={{
             base: "20px",
@@ -49,7 +49,7 @@ export default function Footer() {
             fontWeight='500'
             color={linkColor}
             href='mailto:hello@simmmple.com?ref=horizon-chakra-free'>
-            Support
+            Hỗ trợ
           </Link>
         </ListItem>
         <ListItem
@@ -61,7 +61,7 @@ export default function Footer() {
             fontWeight='500'
             color={linkColor}
             href='https://www.simmmple.com/licenses?ref=horizon-chakra-free'>
-            License
+            Giấy phép
           </Link>
         </ListItem>
         <ListItem
@@ -73,7 +73,7 @@ export default function Footer() {
             fontWeight='500'
             color={linkColor}
             href='https://simmmple.com/terms-of-service?ref=horizon-chakra-free'>
-            Terms of Use
+            Điều khoản sử dụng
           </Link>
         </ListItem>
         <ListItem>
